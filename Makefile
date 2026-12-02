@@ -2,7 +2,7 @@
 # Wraps: docker compose (Postgres/MinIO/Redis), the Python venv (api +
 # agent-gateway), and the Vue frontend. See IMPLEMENTATION_PLAN.md §0.
 
-.DEFAULT_GOAL := help
+.DEFAULT_GOAL := all
 
 SHELL := /bin/bash
 CURDIR := $(shell pwd)
@@ -148,3 +148,6 @@ help: ## Show this help
 	@printf '\n'
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z0-9_.\/-]+:.*?## / { printf "    \033[36m%-24s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 	@printf '\n'
+
+# Default target: Docker build
+all: build
