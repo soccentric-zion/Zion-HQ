@@ -151,3 +151,31 @@ help: ## Show this help
 
 # Default target: Docker build
 all: build
+
+# Host prerequisites. Never uses sudo: Docker must already be installed and
+# the current user must be in the docker group. Everything else (buildx,
+# emulation, toolchains) is fetched through Docker into $$HOME.
+.PHONY: setup docker-install
+setup: docker-install ## Prepare host: Docker access, buildx, emulation (no sudo)
+	@docker buildx version >/dev/null 2>&1 || { \
+		echo "Installing docker buildx plugin into $$HOME/.docker/cli-plugins..."; \
+		mkdir -p "$$HOME/.docker/cli-plugins" && \
+		c=$$(docker create docker/buildx-bin /buildx) && \
+		docker cp "$$c:/buildx" "$$HOME/.docker/cli-plugins/docker-buildx" && \
+		docker rm "$$c" >/dev/null; }
+	@echo "Host is ready."
+
+docker-install: ## Verify Docker is installed and usable without sudo
+	@command -v docker >/dev/null 2>&1 || { echo "ERROR: Docker is not installed. Ask an admin to install it and add $$(id -un) to the docker group."; exit 1; }
+	@docker info >/dev/null 2>&1 || { echo "ERROR: cannot reach the Docker daemon as $$(id -un). Add this user to the docker group."; exit 1; }
+
+# Tests and lint in a container (no host Python/Node needed, no sudo).
+.PHONY: docker-test docker-lint ci-image
+ci-image: docker-install ## Build the test/lint container (docker/ci.Dockerfile)
+	@docker image inspect zionhq-ci >/dev/null 2>&1 || docker build -t zionhq-ci -f docker/ci.Dockerfile docker
+
+docker-test: ci-image ## Run make install && make test inside a container
+	docker run --rm -u $$(id -u):$$(id -g) -e HOME=/tmp -e npm_config_cache=/tmp/.npm -v $(CURDIR):$(CURDIR) -w $(CURDIR) zionhq-ci sh -c 'make install && make test'
+
+docker-lint: ci-image ## Run make install && make lint inside a container
+	docker run --rm -u $$(id -u):$$(id -g) -e HOME=/tmp -e npm_config_cache=/tmp/.npm -v $(CURDIR):$(CURDIR) -w $(CURDIR) zionhq-ci sh -c 'make install && make lint'
