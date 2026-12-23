@@ -49,3 +49,12 @@ logs, OTA updates, backup/restore, provisioning, factory reset, disable,
 location).
 
 Status: **planning**. See [PLAN.md](PLAN.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## License
+
+Dual licensed.
+
+- **AGPL-3.0-only:** free for personal use, education, research and prototyping. You can also ship it if you publish your source as the [AGPL](LICENSE) requires.
+- **Production license:** for products that keep their source closed, contact info@soccentric.com.
+
+Third-party code in this repository keeps its own license.
