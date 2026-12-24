@@ -26,20 +26,23 @@ from app.routers import (
 from app.services.device_status_broadcast import poll_loop
 from app.workers.artifacts import verify_next
 from app.workers.loop import run_every
+from app.workers.retention import delete_expired
 from app.workers.rollouts import advance_all
 
 WORKER_INTERVAL_S = 5.0
+RETENTION_INTERVAL_S = 600.0
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     stop_event = asyncio.Event()
     # Every API replica runs these; the workers share out the work through
-    # row locks.
+    # locks in Postgres.
     tasks = [
         asyncio.create_task(poll_loop(stop_event)),
         asyncio.create_task(run_every(WORKER_INTERVAL_S, verify_next)),
         asyncio.create_task(run_every(WORKER_INTERVAL_S, advance_all)),
+        asyncio.create_task(run_every(RETENTION_INTERVAL_S, delete_expired)),
     ]
     yield
     stop_event.set()

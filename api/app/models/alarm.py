@@ -11,7 +11,7 @@ from app.models.mixins import TenantScopedMixin, UUIDPKMixin
 
 
 class AlarmRule(Base, TenantScopedMixin):
-    """Operator-configured rule watching faults and/or telemetry. A fault
+    """Operator-configured rule watching faults. A fault
     existing does not automatically raise an alarm -- that mapping is
     explicit (IMPLEMENTATION_PLAN §3.3).
     """
@@ -19,9 +19,8 @@ class AlarmRule(Base, TenantScopedMixin):
     __tablename__ = "alarm_rule"
 
     name: Mapped[str]
-    # {"kind": "fault_code", "severity": "critical"} or
-    # {"kind": "telemetry_threshold", "metric": "cpu_temp", "op": ">", "value": 85,
-    #  "for_seconds": 300}
+    # {"kind": "fault_code", "severity": "critical", "code": "..."}, the last
+    # two optional. Thresholds on telemetry are the device's own alarms.
     condition: Mapped[dict] = mapped_column(JSONB)
     notify_channels: Mapped[dict] = mapped_column(JSONB, default=dict)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)

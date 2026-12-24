@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, LargeBinary, String, func
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, LargeBinary, String, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -15,6 +15,13 @@ class FrameReceipt(Base):
     """
 
     __tablename__ = "device_frame_receipt"
+    __table_args__ = (
+        Index(
+            "ix_device_frame_receipt_rejected_at",
+            "received_at",
+            postgresql_where=text("reject_reason IS NOT NULL"),
+        ),
+    )
 
     device_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("device.id", ondelete="CASCADE"), primary_key=True

@@ -3,7 +3,7 @@ from functools import lru_cache
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -83,6 +83,12 @@ class Settings(BaseSettings):
     # Presence / heartbeat.
     heartbeat_interval_s: int = 30
     heartbeat_missed_threshold: int = 2  # offline after N missed intervals
+
+    # Days that device reports are kept (app/workers/retention.py). 0: for ever.
+    telemetry_retention_days: int = Field(default=90, ge=0)
+    health_retention_days: int = Field(default=90, ge=0)
+    # Events, cleared device alarms, config and update reports, refused frames.
+    event_retention_days: int = Field(default=365, ge=0)
 
     # Pairing tokens.
     pairing_token_ttl_seconds: int = 15 * 60

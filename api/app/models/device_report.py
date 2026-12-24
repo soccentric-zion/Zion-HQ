@@ -16,7 +16,9 @@ class _DeviceReport(UUIDPKMixin):
     device_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("device.id", ondelete="CASCADE"), index=True
     )
-    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
 
 
 class DeviceEvent(Base, _DeviceReport):

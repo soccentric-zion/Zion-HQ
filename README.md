@@ -45,6 +45,13 @@ The API signs configuration with an Ed25519 key (`ZIONHQ_CONFIG_SIGNING_KEY_FILE
 `ZIONHQ_CONFIG_SIGNING_KEY`). Without it `POST /devices/{id}/config` answers 503. A device learns
 the public key only when it pairs, so a changed key means pairing every device again.
 
+## Retention
+
+The API deletes old device reports, one replica at a time. Days to keep, 0 for ever:
+`ZIONHQ_TELEMETRY_RETENTION_DAYS` (90), `ZIONHQ_HEALTH_RETENTION_DAYS` (90; the last report always
+stays) and `ZIONHQ_EVENT_RETENTION_DAYS` (365; events, cleared device alarms, config and update
+reports, refused frames).
+
 ## Limitations
 
 No physical device has been used with HQ yet: config push, updates, backup, restore and factory reset are tested against test clients only. The location operation has no page.
