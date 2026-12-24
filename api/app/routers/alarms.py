@@ -11,7 +11,14 @@ from app.models.alarm import Alarm, AlarmRule
 from app.models.device import Device
 from app.models.device_alarm import DeviceAlarm
 from app.models.enums import AlarmState, UserRole
-from app.schemas.alarm import AlarmOut, AlarmRuleCreate, AlarmRuleOut
+from app.models.fault import Fault
+from app.schemas.alarm import (
+    AlarmOut,
+    AlarmRuleCreate,
+    AlarmRuleOut,
+    RuleAlarmListOut,
+    RuleAlarmOut,
+)
 from app.schemas.common import Page
 from app.schemas.device_alarm import DeviceAlarmIn, DeviceAlarmListOut, DeviceAlarmOut
 from app.services import audit
@@ -139,6 +146,39 @@ async def _get_tenant_alarm_or_404(db: AsyncSession, ctx: TenantContext, alarm_i
     return row
 
 
+@alarms_router.get("", response_model=RuleAlarmListOut)
+async def list_alarms(
+    device_id: UUID | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(require_role(UserRole.viewer)),
+):
+    """Alarms raised by alarm rules, newest first."""
+    stmt = (
+        select(Alarm, AlarmRule.name, Fault.code)
+        .join(AlarmRule, Alarm.alarm_rule_id == AlarmRule.id)
+        .join(Device, Alarm.device_id == Device.id)
+        .outerjoin(Fault, Alarm.source_fault_id == Fault.id)
+        .where(Device.tenant_id == ctx.tenant_id)
+    )
+    if device_id:
+        stmt = stmt.where(Alarm.device_id == device_id)
+    total = await db.scalar(
+        select(func.count()).select_from(stmt.with_only_columns(Alarm.id).subquery())
+    )
+    rows = await db.execute(stmt.order_by(Alarm.triggered_at.desc()).limit(limit).offset(offset))
+    return RuleAlarmListOut(
+        items=[
+            RuleAlarmOut(
+                **AlarmOut.model_validate(alarm).model_dump(), rule_name=name, fault_code=code
+            )
+            for alarm, name, code in rows
+        ],
+        page=Page(total=total, limit=limit, offset=offset),
+    )
+
+
 @alarms_router.post("/{alarm_id}/acknowledge", response_model=AlarmOut)
 async def acknowledge_alarm(
     alarm_id: UUID,
@@ -224,7 +264,7 @@ async def create_alarm_rule(
     rule = repo.stamp_tenant(
         AlarmRule(
             name=body.name,
-            condition=body.condition,
+            condition=body.condition.model_dump(mode="json", exclude_none=True),
             notify_channels=body.notify_channels,
             enabled=body.enabled,
         )

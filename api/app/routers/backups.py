@@ -1,3 +1,4 @@
+import asyncio
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -11,10 +12,9 @@ from app.models.enums import CommandKind, UserRole
 from app.schemas.backup import BackupListOut, BackupOut
 from app.schemas.command import CommandQueuedOut, ConfirmDevice
 from app.schemas.common import Page
-from app.services import audit
+from app.services import audit, object_store
 from app.services.commands import queue_command, require_confirmation
 from app.services.device_scope import get_tenant_device_or_404
-from app.services.storage import presigned_download_url
 from app.services.tenant_repo import TenantContext
 
 router = APIRouter(prefix="/devices/{device_id}/backups", tags=["backups"])
@@ -47,10 +47,9 @@ async def take_backup_now(
     db: AsyncSession = Depends(get_db),
     ctx: TenantContext = Depends(require_role(UserRole.operator)),
 ):
-    """Queues a TakeBackupNow command; agent-gateway delivers it on the
-    device's next heartbeat (cross-process handoff, see PendingCommand) and
-    the actual `backup` row is created when the device later uploads the
-    blob via a LogUploadRequest(kind=BACKUP) frame.
+    """Queues a TakeBackupNow command; agent-gateway delivers it
+    (cross-process handoff, see PendingCommand) and the actual `backup` row
+    is created when the device later uploads the blob via a LogUploadRequest(kind=BACKUP) frame.
     """
     device = await get_tenant_device_or_404(db, ctx, device_id)
     command_id = queue_command(db, device, CommandKind.take_backup_now)
@@ -78,6 +77,12 @@ async def restore_backup(
     if backup is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "backup not found")
 
+    # The row is made when the device asks for an upload URL.
+    if await asyncio.to_thread(object_store.size, backup.storage_url) is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "the device never finished uploading this backup"
+        )
+
     command_id = queue_command(
         db,
         device,
@@ -86,7 +91,6 @@ async def restore_backup(
         payload={
             "backup_id": str(backup_id),
             "storage_key": backup.storage_url,
-            "backup_download_url": presigned_download_url(backup.storage_url),
         },
     )
     # Written before the command is even delivered, let alone applied --

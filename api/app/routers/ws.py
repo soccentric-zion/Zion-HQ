@@ -1,9 +1,8 @@
-from uuid import UUID
-
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.auth.deps import SESSION_COOKIE_NAME
-from app.auth.session import InvalidSession, verify_session_token
+from app.auth.deps import SESSION_COOKIE_NAME, load_session
+from app.auth.session import InvalidSession
+from app.db.base import get_session_factory
 from app.services.device_status_broadcast import subscribers
 
 router = APIRouter(tags=["ws"])
@@ -11,17 +10,14 @@ router = APIRouter(tags=["ws"])
 
 @router.websocket("/ws/devices")
 async def ws_devices(websocket: WebSocket) -> None:
-    token = websocket.cookies.get(SESSION_COOKIE_NAME)
-    if not token:
-        await websocket.close(code=4401)
-        return
     try:
-        claims = verify_session_token(token)
+        async with get_session_factory()() as db:
+            ctx = await load_session(db, websocket.cookies.get(SESSION_COOKIE_NAME))
     except InvalidSession:
         await websocket.close(code=4401)
         return
 
-    tenant_id = UUID(claims["tenant_id"])
+    tenant_id = ctx.tenant_id
     await websocket.accept()
     subscribers.subscribe(tenant_id, websocket)
     try:

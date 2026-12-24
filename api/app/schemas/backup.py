@@ -13,6 +13,7 @@ class BackupOut(BaseModel):
     device_id: UUID
     size_bytes: int
     created_at: datetime
+    completed_at: datetime | None
     restored_at: datetime | None
 
 

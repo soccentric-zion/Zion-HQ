@@ -203,6 +203,22 @@ async def test_halt_recalls_commands_not_yet_sent(fleet):
     ]  # fmt: skip
 
 
+async def test_an_ack_alone_is_not_a_success(fleet, db_session):
+    await (await fleet.setup(1)).create(ALL)
+    await advance_all()
+    await fleet.deliver()
+    (row,) = await fleet.rows()
+    row.status, row.phase = DeviceRolloutStatus.succeeded, "installing"
+    await db_session.execute(update(UpdateRollout).values(status="completed"))
+    await db_session.commit()
+    await advance_all()
+    rollout = await fleet.get()
+    assert (rollout["status"], rollout["counts"]) == ("in_progress", {"applying": 1})
+    await fleet.report("succeeded")
+    await advance_all()
+    assert (await fleet.get())["status"] == "completed"
+
+
 async def test_failure_threshold(fleet):
     await (await fleet.setup(6)).create([{"percent": 50}, {"percent": 100}], max_failures=2)
     await advance_all()

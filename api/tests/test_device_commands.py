@@ -4,11 +4,13 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.models.audit_log import AuditLog
 from app.models.backup import Backup
 from app.models.device import Device
-from app.models.enums import CommandKind, PairingState, UserRole
+from app.models.enums import CommandKind, CommandStatus, PairingState, UserRole
 from app.models.pending_command import PendingCommand
+from app.services import object_store
 from tests.factories import login_as, make_tenant, make_user
 
 
@@ -23,6 +25,9 @@ async def _setup(db_session, client, role=UserRole.admin, state=PairingState.aut
         storage_url=f"backup/{device.id}/{uuid.uuid4()}",
         size_bytes=10,
         created_at=datetime.now(UTC),
+    )
+    object_store._client().put_object(
+        Bucket=get_settings().s3_bucket, Key=backup.storage_url, Body=b"backup"
     )
     db_session.add(backup)
     await db_session.commit()
@@ -107,3 +112,39 @@ async def test_disable_then_enable(client, db_session):
 async def test_enable_cannot_revive_a_revoked_device(client, db_session):
     device, _ = await _setup(db_session, client, state=PairingState.revoked)
     assert (await client.post(f"/devices/{device.id}/enable")).status_code == 409
+
+
+async def test_backup_that_never_arrived_cannot_be_restored(client, db_session):
+    device, backup = await _setup(db_session, client)
+    object_store.delete(backup.storage_url)
+    resp = await client.post(
+        f"/devices/{device.id}/backups/{backup.id}/restore", json={"confirm_name": device.name}
+    )
+    assert resp.status_code == 409
+    assert await _commands(db_session) == []
+
+
+async def test_command_history_and_cancel(client, db_session):
+    device, _ = await _setup(db_session, client)
+    device_id = device.id
+    url = f"/devices/{device_id}/commands"
+    for _ in range(2):
+        await client.post(f"/devices/{device_id}/backups")
+    items = (await client.get(url)).json()["items"]
+    assert [i["status"] for i in items] == ["pending", "pending"]
+    assert items[0]["expires_at"] is not None
+    assert "payload" not in items[0]
+
+    first, second = (i["command_id"] for i in items)
+    resp = await client.post(f"{url}/{first}/cancel")
+    assert (resp.status_code, resp.json()["status"]) == (200, "cancelled")
+    # Once the gateway has sent it, it cannot be taken back.
+    row = (
+        await db_session.scalars(
+            select(PendingCommand).where(PendingCommand.command_id == second)
+        )
+    ).one()
+    row.status, row.attempts = CommandStatus.sent, 1
+    await db_session.commit()
+    assert (await client.post(f"{url}/{second}/cancel")).status_code == 409
+    assert (await client.post(f"{url}/nope/cancel")).status_code == 404

@@ -10,7 +10,7 @@ import logging
 from datetime import datetime, timedelta, UTC
 from uuid import UUID
 
-from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import get_session_factory
@@ -32,6 +32,14 @@ logger = logging.getLogger("workers.rollouts")
 _Status = DeviceRolloutStatus
 
 
+def _only_acked(row):
+    """Marked succeeded by a CommandAck. That says the device took the
+    command; only the CONFIRMED phase says the new version works."""
+    return and_(
+        row.status == _Status.succeeded, row.phase.is_distinct_from("confirmed")
+    )
+
+
 async def advance_all() -> None:
     async with get_session_factory()() as session:
         ids = (
@@ -42,7 +50,10 @@ async def advance_all() -> None:
                         # Paused, halted or cancelled, but devices are still at it.
                         exists().where(
                             UpdateRolloutDevice.rollout_id == UpdateRollout.id,
-                            UpdateRolloutDevice.status == _Status.applying,
+                            or_(
+                                UpdateRolloutDevice.status == _Status.applying,
+                                _only_acked(UpdateRolloutDevice),
+                            ),
                         ),
                     )
                 )
@@ -88,6 +99,11 @@ async def advance(rollout_id: UUID) -> None:
 async def _settle(session: AsyncSession, rollout: UpdateRollout, rows) -> None:
     """Outcomes that agent-gateway does not write itself: refused commands,
     timeouts, and commands that never left HQ."""
+    for row in rows:
+        if row.status is _Status.succeeded and row.phase != "confirmed":
+            row.status, row.applied_at = _Status.applying, None
+            if rollout.status is RolloutStatus.completed:
+                rollout.status, rollout.completed_at = RolloutStatus.in_progress, None
     applying = [r for r in rows if r.status is _Status.applying]
     # Read without a lock: the gateway holds a command while it writes the
     # device row, which is locked here.
