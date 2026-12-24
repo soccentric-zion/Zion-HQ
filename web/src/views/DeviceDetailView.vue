@@ -1,14 +1,19 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import type { Device } from '@/lib/types'
+import { usePolling } from '@/lib/usePolling'
 import Badge from '@/components/ui/Badge.vue'
-import Card from '@/components/ui/Card.vue'
 import Tabs from '@/components/ui/Tabs.vue'
 import TabsList from '@/components/ui/TabsList.vue'
 import TabsTrigger from '@/components/ui/TabsTrigger.vue'
 import TabsContent from '@/components/ui/TabsContent.vue'
+import ActiveAlarmsPanel from '@/components/device/ActiveAlarmsPanel.vue'
+import CommandsPanel from '@/components/device/CommandsPanel.vue'
+import ConfigPanel from '@/components/device/ConfigPanel.vue'
+import EventsPanel from '@/components/device/EventsPanel.vue'
+import OverviewPanel from '@/components/device/OverviewPanel.vue'
 import TelemetryPanel from '@/components/device/TelemetryPanel.vue'
 import FaultsAlarmsPanel from '@/components/device/FaultsAlarmsPanel.vue'
 import LogsPanel from '@/components/device/LogsPanel.vue'
@@ -20,11 +25,17 @@ const device = ref<Device | null>(null)
 const loading = ref(true)
 const error = ref('')
 
-onMounted(async () => {
+usePolling(async () => {
   try {
     device.value = await api.devices.get(props.id)
-  } catch {
-    error.value = 'Device not found.'
+    error.value = ''
+  } catch (e) {
+    // Keep what is on screen through a passing failure.
+    if (!device.value || (e instanceof ApiError && e.status === 404)) {
+      device.value = null
+      error.value =
+        e instanceof ApiError && e.status === 404 ? 'Device not found.' : 'Could not load the device.'
+    }
   } finally {
     loading.value = false
   }
@@ -51,41 +62,35 @@ onMounted(async () => {
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="telemetry">Telemetry</TabsTrigger>
           <TabsTrigger value="faults">Faults &amp; Alarms</TabsTrigger>
+          <TabsTrigger value="events">Events</TabsTrigger>
           <TabsTrigger value="logs">Logs</TabsTrigger>
+          <TabsTrigger value="config">Configuration</TabsTrigger>
+          <TabsTrigger value="commands">Commands</TabsTrigger>
           <TabsTrigger value="ops">Operations</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview">
-          <Card class="grid grid-cols-2 gap-4 p-6 text-sm sm:grid-cols-3">
-            <div>
-              <div class="text-muted-foreground">Serial</div>
-              <div class="mt-1">{{ device.serial ?? '—' }}</div>
-            </div>
-            <div>
-              <div class="text-muted-foreground">Board revision</div>
-              <div class="mt-1">{{ device.board_rev ?? '—' }}</div>
-            </div>
-            <div>
-              <div class="text-muted-foreground">Last seen</div>
-              <div class="mt-1">
-                {{ device.last_seen_at ? new Date(device.last_seen_at).toLocaleString() : '—' }}
-              </div>
-            </div>
-            <div>
-              <div class="text-muted-foreground">Created</div>
-              <div class="mt-1">{{ new Date(device.created_at).toLocaleString() }}</div>
-            </div>
-          </Card>
+          <OverviewPanel :device="device" @updated="device = $event" />
         </TabsContent>
 
         <TabsContent value="telemetry">
           <TelemetryPanel :device-id="device.id" />
         </TabsContent>
         <TabsContent value="faults">
+          <ActiveAlarmsPanel :device-id="device.id" class="mb-6" />
           <FaultsAlarmsPanel :device-id="device.id" />
         </TabsContent>
         <TabsContent value="logs">
           <LogsPanel :device-id="device.id" />
+        </TabsContent>
+        <TabsContent value="events">
+          <EventsPanel :device-id="device.id" />
+        </TabsContent>
+        <TabsContent value="config">
+          <ConfigPanel :device="device" />
+        </TabsContent>
+        <TabsContent value="commands">
+          <CommandsPanel :device-id="device.id" />
         </TabsContent>
         <TabsContent value="ops">
           <OperationsPanel :device="device" @updated="device = $event" />

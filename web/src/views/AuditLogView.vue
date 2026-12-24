@@ -7,11 +7,16 @@ import Table from '@/components/ui/Table.vue'
 
 const entries = ref<AuditLogEntry[]>([])
 const loading = ref(true)
+const error = ref('')
 
 onMounted(async () => {
-  const res = await api.auditLog.list({ limit: 100 })
-  entries.value = res.items
-  loading.value = false
+  try {
+    entries.value = (await api.auditLog.list({ limit: 100 })).items
+  } catch {
+    error.value = 'Could not load the audit log.'
+  } finally {
+    loading.value = false
+  }
 })
 </script>
 
@@ -19,6 +24,7 @@ onMounted(async () => {
   <div>
     <h1 class="mb-6 text-xl font-semibold">Audit log</h1>
     <Card v-if="loading" class="p-6 text-sm text-muted-foreground">Loading…</Card>
+    <Card v-else-if="error" class="p-6 text-sm text-danger">{{ error }}</Card>
     <Card v-else-if="entries.length === 0" class="p-6 text-sm text-muted-foreground">No activity yet.</Card>
     <Table v-else>
       <thead class="border-b border-border bg-surface-muted text-xs uppercase text-muted-foreground">

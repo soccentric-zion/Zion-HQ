@@ -11,6 +11,7 @@ import Table from '@/components/ui/Table.vue'
 
 const users = ref<User[]>([])
 const loading = ref(true)
+const error = ref('')
 
 const inviteOpen = ref(false)
 const email = ref('')
@@ -20,8 +21,14 @@ const inviteError = ref('')
 
 async function load() {
   loading.value = true
-  users.value = await api.users.list()
-  loading.value = false
+  error.value = ''
+  try {
+    users.value = await api.users.list()
+  } catch {
+    error.value = 'Could not load users.'
+  } finally {
+    loading.value = false
+  }
 }
 
 async function invite() {
@@ -52,6 +59,7 @@ onMounted(load)
     </div>
 
     <Card v-if="loading" class="p-6 text-sm text-muted-foreground">Loading…</Card>
+    <Card v-else-if="error" class="p-6 text-sm text-danger">{{ error }}</Card>
     <Table v-else>
       <thead class="border-b border-border bg-surface-muted text-xs uppercase text-muted-foreground">
         <tr>

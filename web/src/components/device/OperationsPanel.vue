@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { api, ApiError } from '@/lib/api'
+import { formatBytes } from '@/lib/format'
 import type { Backup, Device } from '@/lib/types'
 import { useAuthStore } from '@/stores/auth'
 import Badge from '@/components/ui/Badge.vue'
@@ -17,9 +18,10 @@ const auth = useAuthStore()
 const backups = ref<Backup[]>([])
 const busy = ref(false)
 const message = ref('')
-const confirmKind = ref<'reset' | 'disable' | 'restore' | null>(null)
+const confirmKind = ref<'reset' | 'disable' | 'restore' | 'repair' | null>(null)
 const confirmName = ref('')
 const restoreId = ref('')
+const pairingToken = ref('')
 
 async function loadBackups() {
   try {
@@ -34,7 +36,7 @@ async function takeBackup() {
   busy.value = true
   try {
     await api.backups.takeNow(props.device.id)
-    message.value = 'Backup requested.'
+    message.value = 'Backup requested. It is listed here once the device uploads it.'
     await loadBackups()
   } catch (e) {
     message.value = e instanceof ApiError ? e.message : 'Backup request failed.'
@@ -44,10 +46,13 @@ async function takeBackup() {
 }
 
 const confirmReady = computed(
-  () => confirmKind.value === 'disable' || confirmName.value === props.device.name,
+  () =>
+    confirmKind.value === 'disable' ||
+    confirmKind.value === 'repair' ||
+    confirmName.value === props.device.name,
 )
 
-function ask(kind: 'reset' | 'disable' | 'restore', backupId = '') {
+function ask(kind: 'reset' | 'disable' | 'restore' | 'repair', backupId = '') {
   confirmName.value = ''
   restoreId.value = backupId
   confirmKind.value = kind
@@ -59,10 +64,14 @@ async function confirmAction() {
   try {
     if (confirmKind.value === 'reset') {
       await api.devices.factoryReset(props.device.id, confirmName.value)
-      message.value = 'Factory reset requested.'
+      message.value = 'Factory reset requested. See Commands for its result.'
     } else if (confirmKind.value === 'restore') {
       await api.backups.restore(props.device.id, restoreId.value, confirmName.value)
-      message.value = 'Restore requested.'
+      message.value = 'Restore requested. See Commands for its result.'
+    } else if (confirmKind.value === 'repair') {
+      const res = await api.devices.rotateCredential(props.device.id)
+      pairingToken.value = res.pairing_token ?? ''
+      emit('updated', res.device)
     } else {
       emit('updated', await api.devices.disable(props.device.id))
       message.value = 'Device disabled.'
@@ -109,6 +118,7 @@ onMounted(loadBackups)
         <thead class="border-b border-border bg-surface-muted text-xs uppercase text-muted-foreground">
           <tr>
             <th class="px-4 py-2 font-medium">Created</th>
+            <th class="px-4 py-2 font-medium">Size</th>
             <th class="px-4 py-2 font-medium">Restored</th>
             <th class="px-4 py-2 font-medium"></th>
           </tr>
@@ -116,6 +126,7 @@ onMounted(loadBackups)
         <tbody>
           <tr v-for="b in backups" :key="b.id" class="border-b border-border last:border-0">
             <td class="px-4 py-2">{{ new Date(b.created_at).toLocaleString() }}</td>
+            <td class="px-4 py-2 text-muted-foreground">{{ formatBytes(b.size_bytes) }}</td>
             <td class="px-4 py-2 text-muted-foreground">
               {{ b.restored_at ? new Date(b.restored_at).toLocaleString() : '—' }}
             </td>
@@ -136,6 +147,7 @@ onMounted(loadBackups)
       </p>
       <div class="mt-3 flex gap-2">
         <Button variant="destructive" size="sm" @click="ask('reset')">Factory reset</Button>
+        <Button variant="secondary" size="sm" @click="ask('repair')">New pairing token</Button>
         <Button
           v-if="device.pairing_state === 'disabled'"
           variant="secondary"
@@ -156,6 +168,15 @@ onMounted(loadBackups)
       <Badge v-if="device.pairing_state === 'disabled'" tone="danger" class="mt-3">Currently disabled</Badge>
     </Card>
 
+    <Dialog :open="pairingToken !== ''" @update:open="(v) => !v && (pairingToken = '')">
+      <h2 class="text-base font-semibold">Pairing token</h2>
+      <p class="mt-1 text-sm text-muted-foreground">
+        Enter this into the device's WebConfig HQ section. It will not be shown again.
+      </p>
+      <code class="mt-3 block break-all rounded-md bg-surface-muted p-3 text-sm">{{ pairingToken }}</code>
+      <Button class="mt-4 w-full" @click="pairingToken = ''">Done</Button>
+    </Dialog>
+
     <Dialog :open="confirmKind !== null" @update:open="(v) => !v && (confirmKind = null)">
       <template #default>
         <h2 class="text-base font-semibold">
@@ -164,6 +185,8 @@ onMounted(loadBackups)
               ? 'Factory reset this device?'
               : confirmKind === 'restore'
                 ? 'Restore this backup?'
+                : confirmKind === 'repair'
+                  ? 'Pair this device again?'
                 : 'Disable this device?'
           }}
         </h2>
@@ -173,10 +196,12 @@ onMounted(loadBackups)
               ? 'The device will wipe local state and require re-pairing.'
               : confirmKind === 'restore'
                 ? 'The backup replaces the current settings on the device.'
+                : confirmKind === 'repair'
+                  ? 'The current credential stops working now. The device stays offline until the new pairing token is entered on it.'
                 : 'HQ will refuse this device\'s connection immediately, even with a valid credential.'
           }}
         </p>
-        <template v-if="confirmKind !== 'disable'">
+        <template v-if="confirmKind === 'reset' || confirmKind === 'restore'">
           <p class="mt-3 text-sm">
             Type <strong>{{ device.name }}</strong> to confirm.
           </p>

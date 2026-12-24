@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { api } from '@/lib/api'
+import { formatBytes } from '@/lib/format'
 import type { LogBundle } from '@/lib/types'
 import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
@@ -27,12 +28,6 @@ async function load() {
 async function download(id: string) {
   const { download_url } = await api.logs.downloadUrl(props.deviceId, id)
   window.open(download_url, '_blank')
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
 watch(() => props.deviceId, load)

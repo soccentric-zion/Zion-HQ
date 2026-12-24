@@ -22,6 +22,16 @@ export interface Device {
   last_seen_at: string | null
   serial: string | null
   board_rev: string | null
+  board: string | null
+  hostname: string | null
+  os_version: string | null
+  suite_version: string | null
+  agent_version: string | null
+  boot_count: number | null
+  identity_at: string | null
+  fleet_group: string | null
+  health_score: number | null
+  health_at: string | null
   created_at: string
 }
 
@@ -131,6 +141,7 @@ export interface Backup {
   device_id: string
   size_bytes: number
   created_at: string
+  completed_at: string | null
   restored_at: string | null
 }
 
@@ -142,4 +153,165 @@ export interface BackupListResponse {
 export interface CommandQueued {
   ok: boolean
   command_id: string
+}
+
+export type ConfigPushStatus =
+  'pending' | 'sent' | 'applied' | 'partial' | 'rejected' | 'rolled_back' | 'superseded'
+
+export interface ConfigPush {
+  id: string
+  revision: number
+  daemons: string[]
+  status: ConfigPushStatus
+  created_by: string | null
+  created_at: string
+  last_sent_at: string | null
+  reported_at: string | null
+  error: string | null
+  kept_local_paths: string[]
+}
+
+export interface ConfigPushListResponse {
+  device_revision: number
+  latest_revision: number
+  daemons: string[]
+  items: ConfigPush[]
+  page: Page
+}
+
+export interface ConfigDocumentsResponse {
+  latest_revision: number
+  documents: Record<string, { revision: number; status: ConfigPushStatus; yaml: string }>
+}
+
+export interface DeviceEvent {
+  id: string
+  kind: string
+  actor: string
+  detail: Record<string, unknown>
+  at: string
+  received_at: string
+}
+
+export interface DeviceHealth {
+  id: string
+  score: number
+  factors: Record<string, number>
+  degraded_units: string[]
+  at: string
+}
+
+export interface ReportedAlarm {
+  id: string
+  alarm_id: number
+  name: string
+  owner: string
+  severity: string
+  text: string
+  state: AlarmState
+  triggered_at: string
+  updated_at: string
+  resolved_at: string | null
+}
+
+// Raised by an alarm rule (GET /alarms).
+export interface RuleAlarm extends Alarm {
+  rule_name: string
+  fault_code: string | null
+}
+
+export interface DeviceCommand {
+  command_id: string
+  kind: 'take_backup_now' | 'restore' | 'factory_reset' | 'apply_update'
+  status: 'pending' | 'sent' | 'succeeded' | 'failed' | 'expired' | 'cancelled'
+  error: string | null
+  attempts: number
+  created_at: string
+  expires_at: string | null
+  delivered_at: string | null
+  acked_at: string | null
+}
+
+export interface Paged<T> {
+  items: T[]
+  page: Page
+}
+
+export type Board = 'kv260' | 'kr260'
+export type ArtifactState = 'uploading' | 'verifying' | 'ready' | 'rejected'
+
+export interface Artifact {
+  id: string
+  version: string
+  board: string
+  filename: string
+  size_bytes: number
+  sha256: string
+  state: ArtifactState
+  error: string | null
+  created_at: string
+  verified_at: string | null
+}
+
+export interface ArtifactCreate {
+  version: string
+  board: Board
+  filename: string
+  size_bytes: number
+  sha256: string
+}
+
+export type RolloutStatus =
+  'pending' | 'in_progress' | 'paused' | 'halted' | 'completed' | 'failed' | 'cancelled'
+export type RolloutTarget = 'all' | 'device_group' | 'specific_devices'
+export type DeviceRolloutStatus =
+  'pending' | 'applying' | 'succeeded' | 'failed' | 'skipped' | 'cancelled'
+
+export interface RolloutStage {
+  group?: string | null
+  percent?: number | null
+}
+
+export interface Rollout {
+  id: string
+  artifact_id: string
+  version: string
+  board: string
+  target: RolloutTarget
+  target_selector: { group?: string; device_ids?: string[] }
+  status: RolloutStatus
+  halt_reason: string | null
+  stages: RolloutStage[]
+  current_stage: number
+  max_failures: number
+  device_timeout_min: number
+  offline_timeout_h: number
+  created_at: string
+  started_at: string | null
+  completed_at: string | null
+  counts: Partial<Record<DeviceRolloutStatus, number>>
+}
+
+export interface RolloutCreate {
+  artifact_id: string
+  target: RolloutTarget
+  group?: string
+  stages: RolloutStage[]
+  max_failures: number
+  device_timeout_min: number
+}
+
+export interface RolloutDevice {
+  device_id: string
+  device_name: string
+  online: boolean
+  stage: number
+  status: DeviceRolloutStatus
+  phase: string | null
+  percent: number | null
+  detail: string | null
+  error: string | null
+  running_version: string | null
+  dispatched_at: string | null
+  progress_at: string | null
 }

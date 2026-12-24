@@ -15,12 +15,15 @@ async function handleLogout() {
 <template>
   <div class="min-h-screen">
     <header class="border-b border-border bg-surface">
-      <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
-        <div class="flex items-center gap-6">
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-y-2 px-6 py-3">
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
           <span class="text-sm font-semibold tracking-tight">Zion-HQ</span>
-          <nav class="flex gap-4 text-sm text-muted-foreground">
+          <nav class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
             <RouterLink to="/" class="hover:text-foreground" active-class="text-foreground font-medium"
               >Devices</RouterLink
+            >
+            <RouterLink to="/updates" class="hover:text-foreground" active-class="text-foreground font-medium"
+              >Updates</RouterLink
             >
             <RouterLink to="/alarm-rules" class="hover:text-foreground" active-class="text-foreground font-medium"
               >Alarm Rules</RouterLink

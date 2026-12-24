@@ -13,21 +13,25 @@ import Table from '@/components/ui/Table.vue'
 const auth = useAuthStore()
 const rules = ref<AlarmRule[]>([])
 const loading = ref(true)
+const error = ref('')
 
 const createOpen = ref(false)
 const name = ref('')
-const kind = ref<'fault_code' | 'telemetry_threshold'>('fault_code')
 const severity = ref('critical')
-const metric = ref('cpu_temp')
-const op = ref('>')
-const value = ref('85')
+const code = ref('')
 const creating = ref(false)
 const createError = ref('')
 
 async function load() {
   loading.value = true
-  rules.value = await api.alarmRules.list()
-  loading.value = false
+  error.value = ''
+  try {
+    rules.value = await api.alarmRules.list()
+  } catch {
+    error.value = 'Could not load alarm rules.'
+  } finally {
+    loading.value = false
+  }
 }
 
 async function create() {
@@ -35,12 +39,12 @@ async function create() {
   creating.value = true
   createError.value = ''
   try {
-    const condition =
-      kind.value === 'fault_code'
-        ? { kind: 'fault_code', severity: severity.value }
-        : { kind: 'telemetry_threshold', metric: metric.value, op: op.value, value: Number(value.value) }
+    const condition: Record<string, unknown> = { kind: 'fault_code' }
+    if (severity.value) condition.severity = severity.value
+    if (code.value.trim()) condition.code = code.value.trim()
     await api.alarmRules.create(name.value.trim(), condition)
     name.value = ''
+    code.value = ''
     createOpen.value = false
     await load()
   } catch (e) {
@@ -64,6 +68,7 @@ onMounted(load)
     </p>
 
     <Card v-if="loading" class="p-6 text-sm text-muted-foreground">Loading…</Card>
+    <Card v-else-if="error" class="p-6 text-sm text-danger">{{ error }}</Card>
     <Card v-else-if="rules.length === 0" class="p-6 text-sm text-muted-foreground">
       No alarm rules configured yet.
     </Card>
@@ -90,26 +95,16 @@ onMounted(load)
       <template #default="{ close }">
         <h2 class="text-base font-semibold">New alarm rule</h2>
         <Input v-model="name" placeholder="Rule name" class="mt-4" />
-        <select v-model="kind" class="mt-3 h-9 w-full rounded-md border border-border bg-surface px-3 text-sm">
-          <option value="fault_code">Fault severity match</option>
-          <option value="telemetry_threshold">Telemetry threshold</option>
-        </select>
-
-        <div v-if="kind === 'fault_code'" class="mt-3">
-          <select v-model="severity" class="h-9 w-full rounded-md border border-border bg-surface px-3 text-sm">
+        <label class="mt-3 block text-sm">
+          Fault severity
+          <select v-model="severity" class="mt-1 h-9 w-full rounded-md border border-border bg-surface px-3 text-sm">
+            <option value="">any</option>
             <option value="info">info</option>
             <option value="warn">warn</option>
             <option value="critical">critical</option>
           </select>
-        </div>
-        <div v-else class="mt-3 grid grid-cols-3 gap-2">
-          <Input v-model="metric" placeholder="metric" />
-          <select v-model="op" class="h-9 rounded-md border border-border bg-surface px-2 text-sm">
-            <option value=">">&gt;</option>
-            <option value="<">&lt;</option>
-          </select>
-          <Input v-model="value" placeholder="threshold" inputmode="decimal" />
-        </div>
+        </label>
+        <Input v-model="code" placeholder="Fault code (empty: any)" class="mt-3" />
 
         <p v-if="createError" class="mt-2 text-sm text-danger">{{ createError }}</p>
         <div class="mt-4 flex justify-end gap-2">

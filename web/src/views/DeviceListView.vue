@@ -96,6 +96,10 @@ onUnmounted(() => closeSocket?.())
           <th class="px-4 py-2 font-medium">Name</th>
           <th class="px-4 py-2 font-medium">Status</th>
           <th class="px-4 py-2 font-medium">Pairing</th>
+          <th class="px-4 py-2 font-medium">Board</th>
+          <th class="px-4 py-2 font-medium">Version</th>
+          <th class="px-4 py-2 font-medium">Group</th>
+          <th class="px-4 py-2 font-medium">Health</th>
           <th class="px-4 py-2 font-medium">Last seen</th>
         </tr>
       </thead>
@@ -117,6 +121,12 @@ onUnmounted(() => closeSocket?.())
             <Badge :tone="d.pairing_state === 'authorized' ? 'accent' : 'neutral'">{{
               d.pairing_state
             }}</Badge>
+          </td>
+          <td class="px-4 py-2 text-muted-foreground">{{ d.board ?? '—' }}</td>
+          <td class="px-4 py-2 text-muted-foreground">{{ d.os_version ?? '—' }}</td>
+          <td class="px-4 py-2 text-muted-foreground">{{ d.fleet_group ?? '—' }}</td>
+          <td class="px-4 py-2 text-muted-foreground">
+            {{ d.health_score === null ? '—' : Math.round(d.health_score) }}
           </td>
           <td class="px-4 py-2 text-muted-foreground">
             {{ d.last_seen_at ? new Date(d.last_seen_at).toLocaleString() : '—' }}

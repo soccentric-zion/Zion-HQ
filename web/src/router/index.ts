@@ -30,6 +30,19 @@ const router = createRouter({
       meta: { requiresRole: 'viewer' },
     },
     {
+      path: '/updates',
+      name: 'updates',
+      component: () => import('@/views/UpdatesView.vue'),
+      meta: { requiresRole: 'viewer' },
+    },
+    {
+      path: '/updates/rollouts/:id',
+      name: 'rollout-detail',
+      component: () => import('@/views/RolloutDetailView.vue'),
+      props: true,
+      meta: { requiresRole: 'viewer' },
+    },
+    {
       path: '/users',
       name: 'users',
       component: () => import('@/views/UsersView.vue'),
