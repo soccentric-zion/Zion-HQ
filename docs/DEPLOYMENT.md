@@ -73,4 +73,4 @@ MinIO stopped publishing container images. The stack pins the last public build 
 
 ## Check
 
-`make smoke` starts a separate copy of this stack with generated secrets on free loopback ports, signs in, pairs a device, transfers a file, renews certificates, backs up and restores, and removes the copy. It needs no settings and does not touch a running deployment. `KEEP=1 make smoke` leaves the copy running.
+`make smoke` starts a separate copy of this stack with generated secrets on free loopback ports, signs in, pairs a device, transfers a log file and an update package, renews certificates, backs up and restores, and removes the copy. It needs no settings and does not touch a running deployment. `KEEP=1 make smoke` leaves the copy running.

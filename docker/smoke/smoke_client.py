@@ -16,10 +16,13 @@ from urllib.parse import parse_qs, urlsplit
 
 import grpc
 import httpx
-from test_client import client as test_client
 
-from zionhq.agent_pb2 import AgentFrame, Heartbeat, LogUploadRequest
-from zionhq.agent_pb2_grpc import AgentLinkStub
+sys.path.insert(0, "/app/api/tests")
+from swu_factory import make_swu  # noqa: E402
+from test_client import client as test_client  # noqa: E402
+
+from zionhq.agent_pb2 import AgentFrame, Heartbeat, LogUploadRequest  # noqa: E402
+from zionhq.agent_pb2_grpc import AgentLinkStub  # noqa: E402
 
 WEB = os.environ["ZIONHQ_PUBLIC_URL"]
 STORAGE = os.environ["ZIONHQ_S3_PUBLIC_ENDPOINT_URL"]
@@ -111,6 +114,26 @@ async def next_frame(stream, field: str):
     raise SystemExit(f"FAILED: the gateway closed the stream before {field}")
 
 
+async def upload_artifact(browser: httpx.AsyncClient, uploader: httpx.AsyncClient) -> None:
+    """HQ itself reads, copies and deletes the object, with its limited key."""
+    package = make_swu("9.9.9-smoke")
+    created = await browser.post(f"{WEB}/api/artifacts", json={
+        "version": "9.9.9-smoke", "board": "kv260", "filename": "smoke.swu",
+        "size_bytes": len(package), "sha256": hashlib.sha256(package).hexdigest(),
+    })
+    check(created.status_code == 201, f"update package registered ({created.status_code})")
+    url = f"{WEB}/api/artifacts/{created.json()['artifact']['id']}"
+    put = await uploader.put(created.json()["upload_url"], content=package)
+    done = await browser.post(f"{url}/complete")
+    check((put.status_code, done.status_code) == (200, 202), "update package uploaded")
+    for _ in range(30):
+        artifact = (await browser.get(f"{WEB}/api/artifacts")).json()["items"][0]
+        if artifact["state"] != "verifying":
+            break
+        await asyncio.sleep(1)
+    check(artifact["state"] == "ready", f"HQ verified the update package ({artifact['state']})")
+
+
 async def first_use(context: ssl.SSLContext) -> None:
     async with (
         httpx.AsyncClient(verify=context, timeout=30) as browser,
@@ -154,6 +177,8 @@ async def first_use(context: ssl.SSLContext) -> None:
         check(got.content == body, "download returns the same bytes")
         bare = await device_http.get(url.split("?")[0])
         check(bare.status_code == 403, "object is not readable without a signature")
+
+        await upload_artifact(browser, device_http)
 
         STATE.write_text(json.dumps({
             "session": browser.cookies["zionhq_session"], "device": device_id,
