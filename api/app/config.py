@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,6 +46,12 @@ class Settings(BaseSettings):
 
     # Pairing tokens.
     pairing_token_ttl_seconds: int = 15 * 60
+
+    # Ed25519 key that signs config pushes, PEM or 32 base64 bytes, given
+    # directly or as a secret file. Devices learn the public half at pairing,
+    # so changing it means pairing every device again.
+    config_signing_key: SecretStr = SecretStr("")
+    config_signing_key_file: str = ""
 
     cors_allow_origins: list[str] = ["http://localhost:5173"]
 

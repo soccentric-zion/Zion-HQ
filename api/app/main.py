@@ -12,6 +12,7 @@ from app.routers import (
     audit_log,
     auth,
     backups,
+    config_push,
     devices,
     faults,
     logs,
@@ -64,6 +65,8 @@ def create_app() -> FastAPI:
     app.include_router(alarms.alarm_rules_router)
     app.include_router(logs.router)
     app.include_router(backups.router)
+    app.include_router(config_push.router)
+    app.include_router(config_push.signing_key_router)
     app.include_router(ws.router)
 
     @app.get("/healthz", tags=["meta"])
