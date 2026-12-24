@@ -102,7 +102,7 @@ services:
       MINIO_ROOT_USER: ${ZIONHQ_S3_ADMIN_USER:-zionhq-admin}
       MINIO_ROOT_PASSWORD: ${ZIONHQ_S3_ADMIN_PASSWORD:?run make deploy-init}
       MINIO_BROWSER: "off"
-      # Lets the web app upload with a presigned URL.
+      # Only the web app's pages may upload with a presigned URL.
       MINIO_API_CORS_ALLOW_ORIGIN: ${ZIONHQ_PUBLIC_URL:?run make deploy-init}
       MINIO_CONFIG_DIR: /tmp/minio
     volumes:
@@ -207,6 +207,9 @@ services:
         ZIONHQ_OIDC_CLIENT_ID: ${ZIONHQ_OIDC_CLIENT_ID:-zionhq-api}
         ZIONHQ_OIDC_CLIENT_SECRET: ${ZIONHQ_OIDC_CLIENT_SECRET}
         ZIONHQ_SESSION_SECRET_KEY: ${ZIONHQ_SESSION_SECRET_KEY:?run make deploy-init}
+        ZIONHQ_TELEMETRY_RETENTION_DAYS: ${ZIONHQ_TELEMETRY_RETENTION_DAYS:-90}
+        ZIONHQ_HEALTH_RETENTION_DAYS: ${ZIONHQ_HEALTH_RETENTION_DAYS:-90}
+        ZIONHQ_EVENT_RETENTION_DAYS: ${ZIONHQ_EVENT_RETENTION_DAYS:-365}
       ZIONHQ_ADMIN_EMAIL: ${ZIONHQ_ADMIN_EMAIL}
       ZIONHQ_TENANT_NAME: ${ZIONHQ_TENANT_NAME:-Zion}
     networks: [backend]

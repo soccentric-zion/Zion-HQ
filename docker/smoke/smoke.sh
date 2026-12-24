@@ -53,10 +53,16 @@ export ZIONHQ_HTTPS_PORT ZIONHQ_S3_PORT ZIONHQ_GATEWAY_PORT
 sed -i -e 's/^ZIONHQ_DB_USER=.*/ZIONHQ_DB_USER=smoke-user/' -e 's/^ZIONHQ_DB_NAME=.*/ZIONHQ_DB_NAME=smoke_db/' \
     -e "s|^ZIONHQ_DB_PASSWORD=\(.*\)|ZIONHQ_DB_PASSWORD='p@/%:#\"\1'|" "$work/env"
 
+echo ZIONHQ_TELEMETRY_RETENTION_DAYS=45 >> "$work/env"
+
 nice "${compose[@]}" build --quiet
 "${compose[@]}" up -d --wait --wait-timeout 300
 # A second run of the start-up jobs must change nothing and succeed.
 for job in db-init storage-init hq-init; do "${compose[@]}" run --rm -T "$job" >/dev/null; done
+
+# Settings in the env file reach the API.
+[ "$("${compose[@]}" exec -T api python -c 'from app.config import get_settings as s; print(s().telemetry_retention_days)')" = 45 ]
+echo "ok: retention setting reaches the API"
 
 # Acts from outside the stack, through the published ports only. State that a
 # later step needs (session, device) is kept in $work/state.

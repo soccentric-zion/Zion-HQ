@@ -149,7 +149,18 @@ async def upload_artifact(browser: httpx.AsyncClient, uploader: httpx.AsyncClien
     })
     check(created.status_code == 201, f"update package registered ({created.status_code})")
     url = f"{WEB}/api/artifacts/{created.json()['artifact']['id']}"
-    put = await uploader.put(created.json()["upload_url"], content=package)
+    upload_url = created.json()["upload_url"]
+    # What a browser asks before the web app's PUT to the storage address.
+    allowed = []
+    for origin in (WEB, "https://elsewhere.example"):
+        answer = await uploader.options(upload_url, headers={
+            "Origin": origin, "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "content-type",
+        })
+        allowed.append(answer.headers.get("access-control-allow-origin"))
+    check(allowed == [WEB, None], f"browser uploads allowed from the web app only {allowed}")
+    put = await uploader.put(upload_url, content=package, headers={"Origin": WEB})
+    check(put.headers.get("access-control-allow-origin") == WEB, "the PUT itself is allowed too")
     done = await browser.post(f"{url}/complete")
     check((put.status_code, done.status_code) == (200, 202), "update package uploaded")
     for _ in range(30):

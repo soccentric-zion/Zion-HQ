@@ -52,6 +52,16 @@ docker compose -f docker/docker-compose.yml exec keycloak bash
 
 The admin password is `ZIONHQ_KEYCLOAK_ADMIN_PASSWORD`.
 
+## How long data is kept
+
+| Setting in `docker/.env` | Default (days) | Applies to |
+|---|---|---|
+| `ZIONHQ_TELEMETRY_RETENTION_DAYS` | 90 | Telemetry |
+| `ZIONHQ_HEALTH_RETENTION_DAYS` | 90 | Health reports |
+| `ZIONHQ_EVENT_RETENTION_DAYS` | 365 | Events, cleared device alarms, config and update reports, refused frames |
+
+0 keeps them for ever. Run `make deploy-up` after a change.
+
 ## Backup and restore
 
 ```bash
