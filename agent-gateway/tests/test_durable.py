@@ -1,7 +1,7 @@
 """Durable frames are stored once and acked only when stored (G22)."""
 
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta, UTC
 
 import grpc
 import pytest
@@ -17,6 +17,8 @@ from app.models.device_report import (
 )
 from app.models.enums import (
     AlarmState,
+    CommandKind,
+    CommandStatus,
     ConfigPushStatus,
     DeviceRolloutStatus,
     RolloutStatus,
@@ -24,10 +26,9 @@ from app.models.enums import (
 )
 from app.models.fault import Fault
 from app.models.frame_receipt import FrameReceipt
+from app.models.pending_command import PendingCommand
 from app.models.telemetry import TelemetrySample
-from app.models.tenant import Tenant
 from app.models.update import UpdateArtifact, UpdateRollout, UpdateRolloutDevice
-from tests.factories import make_pending_device_with_pairing_token
 from tests.link import Link, fault, now_ms
 from zionhq import agent_pb2 as pb
 
@@ -189,7 +190,7 @@ async def test_alarm_is_one_row_from_raise_to_clear(gateway, device, db_session)
     assert await _count(db_session, ReportedAlarm) == 2
 
 
-async def test_update_progress_moves_the_rollout(gateway, device, db_session):
+async def test_progress_and_ack_set_the_devices_part_of_a_rollout(gateway, device, db_session):
     artifact = UpdateArtifact(
         tenant_id=device.tenant_id, version="2", target_board_rev="B", storage_url="k",
         checksum_sha256="0",
@@ -202,13 +203,7 @@ async def test_update_progress_moves_the_rollout(gateway, device, db_session):
     db_session.add(rollout)
     await db_session.flush()
     row = UpdateRolloutDevice(rollout_id=rollout.id, device_id=device.id)
-    other, _ = await make_pending_device_with_pairing_token(
-        db_session, await db_session.get(Tenant, device.tenant_id)
-    )
-    skipped = UpdateRolloutDevice(
-        rollout_id=rollout.id, device_id=other.id, status=DeviceRolloutStatus.skipped
-    )
-    db_session.add_all([row, skipped])
+    db_session.add(row)
     await db_session.commit()
 
     def progress(phase, **kw):
@@ -222,7 +217,38 @@ async def test_update_progress_moves_the_rollout(gateway, device, db_session):
     await db_session.refresh(row)
     await db_session.refresh(rollout)
     assert (row.status, row.error) == (DeviceRolloutStatus.failed, "bad")
-    assert rollout.status == RolloutStatus.completed
+
+    # Sent again as update:2; a late answer to update:1 says nothing about it.
+    row.status, row.command_id = DeviceRolloutStatus.applying, "update:2"
+    for command_id in ("update:1", "update:2"):
+        db_session.add(
+            PendingCommand(
+                device_id=device.id, command_id=command_id, kind=CommandKind.apply_update,
+                status=CommandStatus.sent,
+                payload={"rollout_id": str(rollout.id), "artifact_id": str(artifact.id),
+                         "storage_key": "k", "checksum_sha256": "0", "version": "2"},
+                last_sent_at=datetime.now(UTC), attempts=1,
+            )
+        )
+    await db_session.commit()
+    async with Link(gateway.port, device.id, device.credential) as link:
+        await link.call.write(
+            pb.AgentFrame(
+                seq=3, spool_epoch="epoch-1",
+                command_ack=pb.CommandAck(command_id="update:1", error="late"),
+            )
+        )
+        while not (await link.recv()).HasField("frame_ack"):
+            pass  # both commands are sent again on this new stream
+        await db_session.refresh(row)
+        assert row.status == DeviceRolloutStatus.applying
+        await link.send(4, command_ack=pb.CommandAck(command_id="update:2", success=True))
+        while not (await link.recv()).HasField("frame_ack"):
+            pass
+    await db_session.refresh(row)
+    assert row.status == DeviceRolloutStatus.succeeded
+    # Halting or finishing the rollout is the API worker's decision.
+    assert rollout.status == RolloutStatus.in_progress
 
 
 async def test_config_report_sets_the_push_result(gateway, device, db_session):

@@ -31,13 +31,12 @@ from app.models.enums import (
     ConfigPushStatus,
     DeviceRolloutStatus,
     FaultSeverity,
-    RolloutStatus,
 )
 from app.models.fault import Fault
 from app.models.log_bundle import LogBundle
 from app.models.pending_command import PendingCommand
 from app.models.telemetry import TelemetrySample
-from app.models.update import UpdateRollout, UpdateRolloutDevice
+from app.models.update import UpdateRolloutDevice
 from app.services.storage import new_object_id, object_key, presigned_upload_url
 from zionhq.agent_pb2 import (
     AlarmEvent,
@@ -305,35 +304,18 @@ async def handle_update_progress(
     row.progress_at = datetime.now(UTC)
     status = _ROLLOUT_STATUS[progress.phase]
     failed = status == DeviceRolloutStatus.failed
-    await _set_rollout_status(session, row, status, (detail or phase) if failed else None)
+    _set_rollout_status(row, status, (detail or phase) if failed else None)
 
 
-async def _set_rollout_status(
-    session: AsyncSession, row: UpdateRolloutDevice, status: DeviceRolloutStatus, error: str | None
+def _set_rollout_status(
+    row: UpdateRolloutDevice, status: DeviceRolloutStatus, error: str | None
 ) -> None:
-    unfinished = (DeviceRolloutStatus.pending, DeviceRolloutStatus.applying)
+    """The device's part only. Whether the rollout goes on, halts or is done
+    is decided by the API's worker (app/workers/rollouts.py)."""
     row.status = status
     row.error = error
-    if status in unfinished:
-        return
-    row.applied_at = datetime.now(UTC)
-    # Locked before looking at the others: two devices finishing at once must
-    # not each see the other as still running.
-    rollout = await session.get(UpdateRollout, row.rollout_id, with_for_update=True)
-    statuses = (
-        await session.execute(
-            select(UpdateRolloutDevice.status).where(
-                UpdateRolloutDevice.rollout_id == row.rollout_id
-            )
-        )
-    ).scalars().all()
-    if (
-        rollout
-        and rollout.status in (RolloutStatus.pending, RolloutStatus.in_progress)
-        and not any(s in unfinished for s in statuses)
-    ):
-        rollout.status = RolloutStatus.completed
-        rollout.completed_at = datetime.now(UTC)
+    if status in (DeviceRolloutStatus.succeeded, DeviceRolloutStatus.failed):
+        row.applied_at = datetime.now(UTC)
 
 
 async def handle_telemetry_batch(
@@ -537,8 +519,9 @@ async def handle_command_ack(session: AsyncSession, device: Device, ack: Command
         row = rollout_id and await session.get(
             UpdateRolloutDevice, {"rollout_id": rollout_id, "device_id": device.id}
         )
-        if row:
+        # Not the answer to an earlier try, if it was sent again since.
+        if row and row.command_id == command.command_id:
             status = (
                 DeviceRolloutStatus.succeeded if ack.success else DeviceRolloutStatus.failed
             )
-            await _set_rollout_status(session, row, status, command.error)
+            _set_rollout_status(row, status, command.error)

@@ -142,17 +142,20 @@ class Delivery:
                 device.pairing_state != PairingState.authorized
                 or connection.credential_id not in credentials
             ):
-                connection.close(grpc.StatusCode.UNAUTHENTICATED, "credential no longer valid")
-                refused.append(connection.id)
+                refused.append(connection)
             elif device.connection_id != connection.id:
                 connection.supersede()
             else:
                 live[connection.device_id] = (connection, device.config_revision)
         if refused:
             await session.execute(
-                update(Device).where(_in(Device.connection_id, refused)).values(online=False)
+                update(Device)
+                .where(_in(Device.connection_id, [c.id for c in refused]))
+                .values(online=False)
             )
         await session.commit()
+        for connection in refused:
+            connection.close(grpc.StatusCode.UNAUTHENTICATED, "credential no longer valid")
         return live
 
     def _due(self, connection: Connection, row, interval_s: int) -> bool:
