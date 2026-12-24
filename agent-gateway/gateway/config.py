@@ -19,7 +19,7 @@ class GatewaySettings(BaseSettings):
     # decide how often to send heartbeats.
     sweep_interval_s: int = 10
     # PEM certificate chain and private key for the device port. Both empty
-    # means plaintext, which only dev and test accept.
+    # means plaintext, which only dev accepts.
     tls_cert_file: str = ""
     tls_key_file: str = ""
 

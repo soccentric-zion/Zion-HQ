@@ -48,7 +48,14 @@ async def login(
 ):
     state = secrets.token_urlsafe(24)
     url = oidc.authorization_url(state, _redirect_uri(request))
-    response.set_cookie(_STATE_COOKIE, state, httponly=True, samesite="lax", max_age=600)
+    response.set_cookie(
+        _STATE_COOKIE,
+        state,
+        httponly=True,
+        samesite="lax",
+        secure=get_settings().cookie_secure,
+        max_age=600,
+    )
     return {"authorization_url": url}
 
 
@@ -100,7 +107,7 @@ async def callback(
         session_token,
         httponly=True,
         samesite="lax",
-        secure=settings.env != "dev",
+        secure=settings.cookie_secure,
         max_age=settings.session_ttl_seconds,
     )
     return {"ok": True}
