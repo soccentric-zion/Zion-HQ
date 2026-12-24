@@ -14,6 +14,7 @@ from app.db.base import get_session_factory
 from app.models.device import Device
 
 from gateway.config import get_gateway_settings
+from gateway.delivery import expire_commands
 
 logger = logging.getLogger("gateway.stale_sweep")
 
@@ -41,6 +42,9 @@ async def run_forever(stop_event: asyncio.Event | None = None) -> None:
             flipped = await sweep_once()
             if flipped:
                 logger.info("stale sweep: marked %d device(s) offline", flipped)
+            expired = await expire_commands()
+            if expired:
+                logger.info("%d command(s) expired without an answer", expired)
         except Exception:
             logger.exception("stale sweep iteration failed")
         await asyncio.sleep(gw_settings.sweep_interval_s)

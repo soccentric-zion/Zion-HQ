@@ -7,6 +7,7 @@ dependencies = [
     # Lower bounds set by the generated modules in zionhq/ (see `make proto`).
     "grpcio>=1.86.0",
     "protobuf>=7.35.1",
+    "cryptography>=42",
     "zionhq-api",
     "arq>=0.26",
 ]
@@ -17,7 +18,6 @@ dev = [
     "pytest-asyncio>=0.24",
     # Exact: the generated modules in zionhq/ depend on this version.
     "grpcio-tools==1.86.0",
-    "cryptography>=42",
     "ruff>=0.7",
 ]
 

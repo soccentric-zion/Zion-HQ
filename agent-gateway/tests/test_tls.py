@@ -7,7 +7,7 @@ import grpc
 import pytest
 
 from gateway.config import GatewaySettings
-from gateway.server import build_server
+from gateway.server import Gateway
 from tests.certs import TestCA
 from zionhq.agent_pb2 import AgentFrame, PairingHandshake
 from zionhq.agent_pb2_grpc import AgentLinkStub
@@ -16,12 +16,12 @@ from zionhq.agent_pb2_grpc import AgentLinkStub
 @asynccontextmanager
 async def running(cert_file: str, key_file: str):
     settings = GatewaySettings(tls_cert_file=cert_file, tls_key_file=key_file)
-    server, port = build_server(settings, "127.0.0.1:0")
-    await server.start()
+    gateway = Gateway(settings, "127.0.0.1:0")
+    await gateway.start()
     try:
-        yield port
+        yield gateway.port
     finally:
-        await server.stop(None)
+        await gateway.stop()
 
 
 async def _pair(channel) -> bool:
@@ -70,19 +70,19 @@ async def test_renewed_certificate_is_used_without_restart(tmp_path):
         assert await _pair(_secure(port, new))  # keeps the last good one
 
 
-def test_key_of_another_certificate_is_refused_at_startup(tmp_path):
+async def test_key_of_another_certificate_is_refused_at_startup(tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     cert, _ = TestCA().issue(tmp_path / "a")
     _, key = TestCA().issue(tmp_path / "b")
     with pytest.raises(ssl.SSLError):
-        build_server(GatewaySettings(tls_cert_file=cert, tls_key_file=key), "127.0.0.1:0")
+        Gateway(GatewaySettings(tls_cert_file=cert, tls_key_file=key), "127.0.0.1:0")
 
 
-def test_test_environment_also_needs_tls(monkeypatch):
+async def test_test_environment_also_needs_tls(monkeypatch):
     monkeypatch.setenv("ZIONHQ_ENV", "test")
     with pytest.raises(RuntimeError, match="refusing to start without TLS"):
-        build_server(GatewaySettings(), "127.0.0.1:0")
+        Gateway(GatewaySettings(), "127.0.0.1:0")
 
 
 def test_plaintext_is_refused_in_production(monkeypatch):

@@ -4,8 +4,10 @@ import grpc
 import pytest_asyncio
 
 from app.db.base import Base, configure_for_tests, get_engine, get_session_factory
-from zionhq.agent_pb2_grpc import AgentLinkStub, add_AgentLinkServicer_to_server
-from gateway.servicer import AgentLinkServicer
+from zionhq.agent_pb2_grpc import AgentLinkStub
+from gateway.config import GatewaySettings
+from gateway.server import Gateway
+from tests.factories import make_authorized_device_with_credential, make_tenant
 
 TEST_DB_URL = os.environ.get(
     "ZIONHQ_TEST_DATABASE_URL",
@@ -31,14 +33,37 @@ async def db_session():
 
 
 @pytest_asyncio.fixture
-async def gateway_stub():
-    server = grpc.aio.server()
-    add_AgentLinkServicer_to_server(AgentLinkServicer(), server)
-    port = server.add_insecure_port("127.0.0.1:0")
-    await server.start()
-    channel = grpc.aio.insecure_channel(f"127.0.0.1:{port}")
-    try:
+async def start_gateway():
+    """Starts gateways that share the test database, as replicas do."""
+    running = []
+
+    async def start(**settings) -> Gateway:
+        settings = {"poll_interval_s": 0.05} | settings
+        gateway = Gateway(GatewaySettings(**settings), "127.0.0.1:0")
+        await gateway.start()
+        running.append(gateway)
+        return gateway
+
+    yield start
+    for gateway in running:
+        await gateway.stop()
+
+
+@pytest_asyncio.fixture
+async def gateway(start_gateway):
+    return await start_gateway()
+
+
+@pytest_asyncio.fixture
+async def gateway_stub(gateway):
+    async with grpc.aio.insecure_channel(f"127.0.0.1:{gateway.port}") as channel:
         yield AgentLinkStub(channel)
-    finally:
-        await channel.close()
-        await server.stop(None)
+
+
+@pytest_asyncio.fixture
+async def device(db_session):
+    """A paired device; device.credential is its raw token."""
+    tenant = await make_tenant(db_session)
+    device, credential = await make_authorized_device_with_credential(db_session, tenant)
+    device.credential = credential
+    return device
