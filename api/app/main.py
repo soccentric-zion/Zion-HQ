@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.middleware.request_id import RequestIDMiddleware
 from app.routers import (
     alarms,
+    artifacts,
     audit_log,
     auth,
     backups,
@@ -21,15 +22,26 @@ from app.routers import (
     ws,
 )
 from app.services.device_status_broadcast import poll_loop
+from app.workers.artifacts import verify_next
+from app.workers.loop import run_every
+
+WORKER_INTERVAL_S = 5.0
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     stop_event = asyncio.Event()
-    poll_task = asyncio.ensure_future(poll_loop(stop_event))
+    # Every API replica runs these; the workers share out the work through
+    # row locks.
+    tasks = [
+        asyncio.create_task(poll_loop(stop_event)),
+        asyncio.create_task(run_every(WORKER_INTERVAL_S, verify_next)),
+    ]
     yield
     stop_event.set()
-    poll_task.cancel()
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def create_app() -> FastAPI:
@@ -67,6 +79,7 @@ def create_app() -> FastAPI:
     app.include_router(backups.router)
     app.include_router(config_push.router)
     app.include_router(config_push.signing_key_router)
+    app.include_router(artifacts.router)
     app.include_router(ws.router)
 
     @app.get("/healthz", tags=["meta"])
