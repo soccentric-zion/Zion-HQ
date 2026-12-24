@@ -17,6 +17,7 @@ dev = [
     "pytest-asyncio>=0.24",
     # Exact: the generated modules in zionhq/ depend on this version.
     "grpcio-tools==1.86.0",
+    "cryptography>=42",
     "ruff>=0.7",
 ]
 
