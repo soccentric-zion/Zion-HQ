@@ -10,7 +10,8 @@ from app.config import get_settings
 from app.db.deps import get_db
 from app.models.device import Device
 from app.models.device_credential import DeviceCredential
-from app.models.enums import CredentialKind, PairingState, UserRole
+from app.models.enums import CommandKind, CredentialKind, PairingState, UserRole
+from app.schemas.command import CommandQueuedOut, ConfirmDevice
 from app.schemas.common import Page
 from app.schemas.device import (
     DeviceCreate,
@@ -19,7 +20,9 @@ from app.schemas.device import (
     DeviceOut,
 )
 from app.services import audit
+from app.services.commands import queue_command, require_confirmation
 from app.services.credentials import generate_token, hash_token
+from app.services.device_scope import get_tenant_device_or_404
 from app.services.tenant_repo import TenantContext, TenantRepo
 
 router = APIRouter(prefix="/devices", tags=["devices"])
@@ -93,23 +96,7 @@ async def create_device(
     db: AsyncSession = Depends(get_db),
     ctx: TenantContext = Depends(require_role(UserRole.operator)),
 ):
-    repo = TenantRepo(db, ctx)
-    device = repo.stamp_tenant(Device(name=body.name))
-    db.add(device)
-    await db.flush()
-
-    settings = get_settings()
-    raw_token = generate_token()
-    pairing_expires_at = datetime.now(UTC) + timedelta(seconds=settings.pairing_token_ttl_seconds)
-    db.add(
-        DeviceCredential(
-            device_id=device.id,
-            kind=CredentialKind.pairing,
-            token_hash=hash_token(raw_token),
-            expires_at=pairing_expires_at,
-        )
-    )
-
+    device, raw_token = await _create_device_with_pairing_token(db, ctx, body.name)
     await audit.record(
         db, ctx, "device.create", target_device_id=device.id, payload={"name": device.name}
     )
@@ -180,3 +167,66 @@ async def revoke_credential(
     await audit.record(db, ctx, "device.credential.revoke", target_device_id=device.id)
     await db.commit()
     return {"ok": True}
+
+
+@router.post("/{device_id}/disable", response_model=DeviceOut)
+async def disable_device(
+    device_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(require_role(UserRole.admin)),
+):
+    """Refuse the device's connection without discarding its credential, so
+    `enable` can bring it back. agent-gateway checks this on every frame."""
+    device = await get_tenant_device_or_404(db, ctx, device_id)
+    if device.pairing_state is not PairingState.authorized:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"device is {device.pairing_state.value}, not authorized"
+        )
+    device.pairing_state = PairingState.disabled
+    await audit.record(db, ctx, "device.disable", target_device_id=device.id)
+    await db.commit()
+    return DeviceOut.model_validate(device)
+
+
+@router.post("/{device_id}/enable", response_model=DeviceOut)
+async def enable_device(
+    device_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(require_role(UserRole.admin)),
+):
+    device = await get_tenant_device_or_404(db, ctx, device_id)
+    if device.pairing_state is not PairingState.disabled:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"device is {device.pairing_state.value}, not disabled"
+        )
+    device.pairing_state = PairingState.authorized
+    await audit.record(db, ctx, "device.enable", target_device_id=device.id)
+    await db.commit()
+    return DeviceOut.model_validate(device)
+
+
+@router.post(
+    "/{device_id}/factory-reset",
+    response_model=CommandQueuedOut,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def factory_reset(
+    device_id: UUID,
+    body: ConfirmDevice,
+    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(require_role(UserRole.admin)),
+):
+    device = await get_tenant_device_or_404(db, ctx, device_id)
+    require_confirmation(device, body)
+    command_id = queue_command(db, device, CommandKind.factory_reset)
+    # Written with the queued command, not on its ack: there must be a record
+    # even if the device never answers.
+    await audit.record(
+        db,
+        ctx,
+        "device.factory_reset.request",
+        target_device_id=device.id,
+        payload={"command_id": command_id},
+    )
+    await db.commit()
+    return CommandQueuedOut(command_id=command_id)

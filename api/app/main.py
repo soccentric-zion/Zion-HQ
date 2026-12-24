@@ -7,7 +7,18 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.middleware.request_id import RequestIDMiddleware
-from app.routers import alarms, audit_log, auth, devices, faults, logs, telemetry, users, ws
+from app.routers import (
+    alarms,
+    audit_log,
+    auth,
+    backups,
+    devices,
+    faults,
+    logs,
+    telemetry,
+    users,
+    ws,
+)
 from app.services.device_status_broadcast import poll_loop
 
 
@@ -52,6 +63,7 @@ def create_app() -> FastAPI:
     app.include_router(alarms.alarms_router)
     app.include_router(alarms.alarm_rules_router)
     app.include_router(logs.router)
+    app.include_router(backups.router)
     app.include_router(ws.router)
 
     @app.get("/healthz", tags=["meta"])

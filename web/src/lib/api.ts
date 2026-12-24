@@ -2,8 +2,8 @@ import type {
   Alarm,
   AlarmRule,
   AuditLogListResponse,
-  Backup,
   BackupListResponse,
+  CommandQueued,
   Device,
   DeviceAlarm,
   DeviceAlarmListResponse,
@@ -35,7 +35,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = res.statusText
     try {
       const body = await res.json()
-      detail = body.detail ?? detail
+      // FastAPI sends a string, or a list of field errors for a 422.
+      if (typeof body.detail === 'string') detail = body.detail
+      else if (Array.isArray(body.detail))
+        detail = body.detail.map((d: { msg: string }) => d.msg).join('; ')
     } catch {
       // response had no JSON body -- fall back to statusText
     }
@@ -69,9 +72,13 @@ export const api = {
       request<DeviceCreateResponse>('/devices', { method: 'POST', body: JSON.stringify({ name }) }),
     telemetry: (id: string) =>
       request<Record<string, { recorded_at: string; value: number }[]>>(`/devices/${id}/telemetry`),
-    factoryReset: (id: string) =>
-      request<{ ok: boolean }>(`/devices/${id}/factory-reset`, { method: 'POST' }),
+    factoryReset: (id: string, confirmName: string) =>
+      request<CommandQueued>(`/devices/${id}/factory-reset`, {
+        method: 'POST',
+        body: JSON.stringify({ confirm_name: confirmName }),
+      }),
     disable: (id: string) => request<Device>(`/devices/${id}/disable`, { method: 'POST' }),
+    enable: (id: string) => request<Device>(`/devices/${id}/enable`, { method: 'POST' }),
   },
   faults: {
     list: (deviceId: string) => request<FaultListResponse>(`/devices/${deviceId}/faults`),
@@ -96,9 +103,12 @@ export const api = {
   },
   backups: {
     list: (deviceId: string) => request<BackupListResponse>(`/devices/${deviceId}/backups`),
-    takeNow: (deviceId: string) => request<Backup>(`/devices/${deviceId}/backups`, { method: 'POST' }),
-    restore: (deviceId: string, backupId: string) =>
-      request<{ ok: boolean }>(`/devices/${deviceId}/backups/${backupId}/restore`, { method: 'POST' }),
+    takeNow: (deviceId: string) => request<CommandQueued>(`/devices/${deviceId}/backups`, { method: 'POST' }),
+    restore: (deviceId: string, backupId: string, confirmName: string) =>
+      request<CommandQueued>(`/devices/${deviceId}/backups/${backupId}/restore`, {
+        method: 'POST',
+        body: JSON.stringify({ confirm_name: confirmName }),
+      }),
   },
   users: {
     list: () => request<User[]>('/users'),

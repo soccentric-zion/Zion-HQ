@@ -138,3 +138,8 @@ export interface BackupListResponse {
   items: Backup[]
   page: Page
 }
+
+export interface CommandQueued {
+  ok: boolean
+  command_id: string
+}
