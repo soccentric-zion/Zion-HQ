@@ -4,8 +4,9 @@ version = "0.1.0"
 description = "Zion-HQ agent-gateway: gRPC bidi endpoint for device connections (pairing, heartbeat, telemetry, faults, commands)"
 requires-python = ">=3.12"
 dependencies = [
-    "grpcio>=1.66",
-    "protobuf>=5.28",
+    # Lower bounds set by the generated modules in zionhq/ (see `make proto`).
+    "grpcio>=1.86.0",
+    "protobuf>=7.35.1",
     "zionhq-api",
     "arq>=0.26",
 ]
@@ -14,7 +15,8 @@ dependencies = [
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
-    "grpcio-tools>=1.66",
+    # Exact: the generated modules in zionhq/ depend on this version.
+    "grpcio-tools==1.86.0",
     "ruff>=0.7",
 ]
 

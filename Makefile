@@ -95,6 +95,11 @@ stop: ## stop everything 'make run' started
 logs: ## tail logs for the background services
 	@tail -n 100 -f $(RUN_DIR)/api.log $(RUN_DIR)/gateway.log $(RUN_DIR)/web.log
 
+.PHONY: proto
+proto: ## regenerate agent-gateway/zionhq from proto/zionhq/agent.proto
+	$(PY) -m grpc_tools.protoc -Iproto --python_out=agent-gateway --pyi_out=agent-gateway \
+		--grpc_python_out=agent-gateway zionhq/agent.proto
+
 test: test-api test-gateway test-web ## run api + agent-gateway + web test suites
 
 test-api:
