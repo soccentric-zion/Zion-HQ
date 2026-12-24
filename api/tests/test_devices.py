@@ -73,3 +73,16 @@ async def test_device_group_is_set_and_cleared(client, db_session):
     assert (await client.patch(url, json={})).status_code == 422
     resp = await client.patch(url, json={"fleet_group": None})
     assert resp.json()["fleet_group"] is None
+
+
+async def test_create_device_with_a_name_in_use_is_a_conflict(client, db_session):
+    tenant = await make_tenant(db_session)
+    admin = await make_user(db_session, tenant, UserRole.admin)
+    await db_session.commit()
+
+    login_as(client, admin)
+    assert (await client.post("/devices", json={"name": "unit-1"})).status_code == 201
+    resp = await client.post("/devices", json={"name": "unit-1"})
+    assert resp.status_code == 409
+    assert "unit-1" in resp.json()["detail"]
+    assert (await client.get("/devices")).json()["page"]["total"] == 1

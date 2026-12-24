@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import require_role
@@ -35,7 +36,13 @@ async def _create_device_with_pairing_token(
     repo = TenantRepo(db, ctx)
     device = repo.stamp_tenant(Device(name=name))
     db.add(device)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"a device named {name!r} already exists"
+        ) from exc
 
     settings = get_settings()
     raw_token = generate_token()
