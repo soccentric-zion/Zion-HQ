@@ -1,10 +1,8 @@
 """The outside half of smoke.sh: a browser's sign-in, then a device."""
 
 import asyncio
-import contextlib
 import hashlib
 import html
-import io
 import json
 import os
 import re
@@ -19,7 +17,6 @@ import httpx
 
 sys.path.insert(0, "/app/api/tests")
 from swu_factory import make_swu  # noqa: E402
-from test_client import client as test_client  # noqa: E402
 
 from zionhq.agent_pb2 import AgentFrame, Heartbeat, LogUploadRequest  # noqa: E402
 from zionhq.agent_pb2_grpc import AgentLinkStub  # noqa: E402
@@ -30,6 +27,7 @@ GATEWAY = f"localhost:{os.environ['ZIONHQ_GATEWAY_PORT']}"
 EMAIL = os.environ["ZIONHQ_ADMIN_EMAIL"]
 CA = Path("/ca.crt").read_bytes()
 STATE = Path("/state/state.json")
+DEVICE_STATE = Path("/state/device.json")
 TLS = grpc.ssl_channel_credentials(root_certificates=CA)
 
 
@@ -78,19 +76,47 @@ async def sign_in(browser: httpx.AsyncClient) -> None:
     check(me["email"] == EMAIL and me["role"] == "admin", "signed in as the first administrator")
 
 
-async def pair(token: str) -> tuple[str, str]:
-    """Runs the repo's test client, which prints what the device would store."""
-    out = io.StringIO()
-    # It has no TLS option; give it the channel a real device would open.
-    plain = grpc.aio.insecure_channel
-    grpc.aio.insecure_channel = lambda target: grpc.aio.secure_channel(target, TLS)
+async def simulated_device(command: str, *args: str) -> asyncio.subprocess.Process:
+    """The repo's test client, used the way its help text says."""
+    return await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "test_client.client", command, GATEWAY, *args,
+        "--state", str(DEVICE_STATE), "--ca", "/ca.crt",
+    )
+
+
+async def wait_for(what: str, probe) -> None:
+    for _ in range(60):
+        if await probe():
+            print(f"ok: {what}", flush=True)
+            return
+        await asyncio.sleep(0.5)
+    raise SystemExit(f"FAILED: {what}")
+
+
+async def device_session(browser: httpx.AsyncClient, token: str) -> tuple[str, str]:
+    """Pairs, comes online and carries out a command. Returns id and credential."""
+    check(await (await simulated_device("pair", token)).wait() == 0, "test client paired over TLS")
+    state = json.loads(DEVICE_STATE.read_text())
+    check(len(state["signing_key"]) == 64, "device got the key that signs its settings")
+    url = f"{WEB}/api/devices/{state['device_id']}"
+
+    async def online() -> bool:
+        return (await browser.get(url)).json()["online"]
+
+    async def backed_up() -> bool:
+        items = (await browser.get(f"{url}/backups")).json()["items"]
+        return bool(items and items[0]["completed_at"])
+
+    running = await simulated_device("run")
     try:
-        with contextlib.redirect_stdout(out):
-            await asyncio.wait_for(test_client.pair(GATEWAY, token), 20)
+        await wait_for("device shows online", online)
+        queued = await browser.post(f"{url}/backups")
+        check(queued.status_code == 202, "backup requested from HQ")
+        await wait_for("device uploaded its backup and reported it", backed_up)
     finally:
-        grpc.aio.insecure_channel = plain
-    values = dict(line.split("=", 1) for line in out.getvalue().splitlines())
-    return values["device_id"], values["credential_token"]
+        running.terminate()
+        await running.wait()
+    return state["device_id"], state["credential"]
 
 
 async def refuses_plaintext() -> bool:
@@ -144,8 +170,8 @@ async def first_use(context: ssl.SSLContext) -> None:
         created = await browser.post(f"{WEB}/api/devices", json={"name": "smoke"})
         check(created.status_code == 201, "pairing token created through the API")
         check(await refuses_plaintext(), "gateway refuses plaintext")
-        device_id, credential = await pair(created.json()["pairing_token"])
-        check(device_id == created.json()["device"]["id"], "test client paired over TLS")
+        device_id, credential = await device_session(browser, created.json()["pairing_token"])
+        check(device_id == created.json()["device"]["id"], "it is the device that was created")
 
         frames: asyncio.Queue = asyncio.Queue()
         await frames.put(AgentFrame(heartbeat=Heartbeat(
@@ -155,9 +181,6 @@ async def first_use(context: ssl.SSLContext) -> None:
         async with grpc.aio.secure_channel(GATEWAY, TLS) as channel:
             stream = AgentLinkStub(channel).Connect(iter_queue(frames), timeout=60)
             await next_frame(stream, "heartbeat_ack")
-            shown = (await browser.get(f"{WEB}/api/devices/{device_id}")).json()
-            check(shown["online"] is True, "device shows online")
-
             now = int(time.time() * 1000)
             await frames.put(AgentFrame(log_upload_request=LogUploadRequest(
                 kind=LogUploadRequest.LOG_BUNDLE, request_ref="smoke-1", size_bytes_estimate=5,
