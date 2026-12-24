@@ -25,7 +25,9 @@ from app.models.enums import (
 from app.models.fault import Fault
 from app.models.frame_receipt import FrameReceipt
 from app.models.telemetry import TelemetrySample
+from app.models.tenant import Tenant
 from app.models.update import UpdateArtifact, UpdateRollout, UpdateRolloutDevice
+from tests.factories import make_pending_device_with_pairing_token
 from tests.link import Link, fault, now_ms
 from zionhq import agent_pb2 as pb
 
@@ -200,7 +202,13 @@ async def test_update_progress_moves_the_rollout(gateway, device, db_session):
     db_session.add(rollout)
     await db_session.flush()
     row = UpdateRolloutDevice(rollout_id=rollout.id, device_id=device.id)
-    db_session.add(row)
+    other, _ = await make_pending_device_with_pairing_token(
+        db_session, await db_session.get(Tenant, device.tenant_id)
+    )
+    skipped = UpdateRolloutDevice(
+        rollout_id=rollout.id, device_id=other.id, status=DeviceRolloutStatus.skipped
+    )
+    db_session.add_all([row, skipped])
     await db_session.commit()
 
     def progress(phase, **kw):

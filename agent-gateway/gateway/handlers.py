@@ -311,10 +311,10 @@ async def handle_update_progress(
 async def _set_rollout_status(
     session: AsyncSession, row: UpdateRolloutDevice, status: DeviceRolloutStatus, error: str | None
 ) -> None:
-    terminal = (DeviceRolloutStatus.succeeded, DeviceRolloutStatus.failed)
+    unfinished = (DeviceRolloutStatus.pending, DeviceRolloutStatus.applying)
     row.status = status
     row.error = error
-    if status not in terminal:
+    if status in unfinished:
         return
     row.applied_at = datetime.now(UTC)
     # Locked before looking at the others: two devices finishing at once must
@@ -330,7 +330,7 @@ async def _set_rollout_status(
     if (
         rollout
         and rollout.status in (RolloutStatus.pending, RolloutStatus.in_progress)
-        and all(s in terminal for s in statuses)
+        and not any(s in unfinished for s in statuses)
     ):
         rollout.status = RolloutStatus.completed
         rollout.completed_at = datetime.now(UTC)
