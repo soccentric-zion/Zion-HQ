@@ -26,6 +26,9 @@ class Device(Base, TenantScopedMixin):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     online: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
 
+    # Operator-chosen group, e.g. "canary", for update rollouts.
+    fleet_group: Mapped[str | None] = mapped_column(index=True, nullable=True)
+
     # Hardware identity, populated once the device actually pairs (Phase 2)
     # from Zion-Configuration's board manifest -- absent for pre-provisioned
     # (pending) devices.

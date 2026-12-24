@@ -42,6 +42,9 @@ class RolloutStatus(str, enum.Enum):
     in_progress = "in_progress"
     completed = "completed"
     failed = "failed"
+    paused = "paused"  # by an operator; devices already updating carry on
+    halted = "halted"  # by HQ, after too many failures; see halt_reason
+    cancelled = "cancelled"
 
 
 class DeviceRolloutStatus(str, enum.Enum):
@@ -49,6 +52,15 @@ class DeviceRolloutStatus(str, enum.Enum):
     applying = "applying"
     succeeded = "succeeded"
     failed = "failed"
+    skipped = "skipped"  # never sent; the reason is in `error`
+    cancelled = "cancelled"
+
+
+class ArtifactState(str, enum.Enum):
+    uploading = "uploading"
+    verifying = "verifying"
+    ready = "ready"
+    rejected = "rejected"
 
 
 class LogUploadKind(str, enum.Enum):
