@@ -13,17 +13,18 @@ Zion-HQ is the planned cloud fleet-management application for Zion devices. The 
 | # | Name / Description | Implemented? | Test Coverage? | Manual Test |
 |---:|---|---|---|---|
 | 1 | Repository layout for API, web, gateway, infra, proto, and migrations | Implemented | Tests not identified in top-level scan | [ ] Manual verification required |
-| 2 | Remote device/fleet views | Planned | Not established | [ ] Manual verification required |
+| 2 | Remote device/fleet views | Implemented | `api/tests/test_devices.py`, `test_device_reports.py`, browser walk-through | [ ] Manual verification required |
 | 3 | Pairing and authorization management | Planned | Not established | [ ] Manual verification required |
 | 4 | Telemetry collection and presentation | Planned | Not established | [ ] Manual verification required |
-| 5 | Faults and alarms | Planned | Not established | [ ] Manual verification required |
+| 5 | Faults and alarms | Implemented; alarm rules match faults only | `api/tests/test_device_reports.py`, `test_alarms_router.py` | [ ] Manual verification required |
 | 6 | Remote log access | Planned | Not established | [ ] Manual verification required |
-| 7 | OTA orchestration | Planned | Not established | [ ] Manual verification required |
+| 7 | OTA orchestration: verified artifacts and staged rollouts | Implemented | `api/tests/test_artifacts.py`, `test_rollouts.py`; not tried on a board | [ ] Manual verification required |
 | 8 | Backup and restore | Planned | Not established | [ ] Manual verification required |
 | 9 | Provisioning and factory reset | Planned | Not established | [ ] Manual verification required |
 | 10 | Disable and location operations | Planned | Not established | [ ] Manual verification required |
 | 11 | Database migrations via Alembic configuration | Implemented | `make smoke` | [ ] Manual verification required |
 | 12 | Cloud deployment/infrastructure definitions | Implemented | `make smoke` | [ ] Manual verification required |
+| 13 | Signed configuration push | Implemented | `api/tests/test_config_push.py`; not tried on a board | [ ] Manual verification required |
 
 ## Tests and Commands
 
@@ -38,9 +39,15 @@ To deploy, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 Use package-specific commands after inspecting the API and web manifests.
 
+## Configuration push
+
+The API signs configuration with an Ed25519 key (`ZIONHQ_CONFIG_SIGNING_KEY_FILE`, or
+`ZIONHQ_CONFIG_SIGNING_KEY`). Without it `POST /devices/{id}/config` answers 503. A device learns
+the public key only when it pairs, so a changed key means pairing every device again.
+
 ## Limitations
 
-The project is explicitly planning-stage. No cloud deployment, API, web workflow, device connection, authorization policy, OTA, or destructive operation was verified.
+No physical device has been used with HQ yet: config push, updates, backup, restore and factory reset are tested against test clients only. The location operation has no page.
 
 ## Detailed Reference
 
