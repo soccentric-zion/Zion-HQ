@@ -18,6 +18,7 @@ from app.schemas.device import (
     DeviceCreateOut,
     DeviceListOut,
     DeviceOut,
+    DeviceUpdate,
 )
 from app.services import audit
 from app.services.commands import queue_command, require_confirmation
@@ -87,6 +88,26 @@ async def get_device(
     device = await repo.get_or_404(Device, device_id)
     if device is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "device not found")
+    return DeviceOut.model_validate(device)
+
+
+@router.patch("/{device_id}", response_model=DeviceOut)
+async def update_device(
+    device_id: UUID,
+    body: DeviceUpdate,
+    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(require_role(UserRole.operator)),
+):
+    device = await get_tenant_device_or_404(db, ctx, device_id)
+    device.fleet_group = body.fleet_group
+    await audit.record(
+        db,
+        ctx,
+        "device.group",
+        target_device_id=device.id,
+        payload={"fleet_group": body.fleet_group},
+    )
+    await db.commit()
     return DeviceOut.model_validate(device)
 
 

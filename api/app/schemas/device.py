@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from app.models.enums import PairingState
-from app.schemas.common import Page
+from app.schemas.common import GroupName, Page
 
 
 class DeviceCreate(BaseModel):
@@ -21,7 +21,21 @@ class DeviceOut(BaseModel):
     last_seen_at: datetime | None
     serial: str | None
     board_rev: str | None
+    board: str | None
+    hostname: str | None
+    os_version: str | None
+    suite_version: str | None
+    agent_version: str | None
+    boot_count: int | None
+    identity_at: datetime | None
+    fleet_group: str | None
+    health_score: float | None
+    health_at: datetime | None
     created_at: datetime
+
+
+class DeviceUpdate(BaseModel):
+    fleet_group: GroupName | None  # null leaves the group
 
 
 class DeviceListOut(BaseModel):

@@ -17,6 +17,7 @@ from app.routers import (
     devices,
     faults,
     logs,
+    rollouts,
     telemetry,
     users,
     ws,
@@ -24,6 +25,7 @@ from app.routers import (
 from app.services.device_status_broadcast import poll_loop
 from app.workers.artifacts import verify_next
 from app.workers.loop import run_every
+from app.workers.rollouts import advance_all
 
 WORKER_INTERVAL_S = 5.0
 
@@ -36,6 +38,7 @@ async def lifespan(app: FastAPI):
     tasks = [
         asyncio.create_task(poll_loop(stop_event)),
         asyncio.create_task(run_every(WORKER_INTERVAL_S, verify_next)),
+        asyncio.create_task(run_every(WORKER_INTERVAL_S, advance_all)),
     ]
     yield
     stop_event.set()
@@ -80,6 +83,7 @@ def create_app() -> FastAPI:
     app.include_router(config_push.router)
     app.include_router(config_push.signing_key_router)
     app.include_router(artifacts.router)
+    app.include_router(rollouts.router)
     app.include_router(ws.router)
 
     @app.get("/healthz", tags=["meta"])

@@ -2,6 +2,7 @@
 PendingCommand); nothing here talks to a device directly."""
 
 import uuid
+from datetime import datetime, timedelta, UTC
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +22,11 @@ _PREFIX = {
 }
 
 
+# A device that stays offline longer must not be reset or restored by a
+# request everyone has forgotten.
+_VALID_FOR = timedelta(hours=24)
+
+
 def require_confirmation(device: Device, body: ConfirmDevice) -> None:
     if body.confirm_name != device.name:
         raise HTTPException(
@@ -35,6 +41,7 @@ def queue_command(
     *,
     ref: str | None = None,
     payload: dict | None = None,
+    valid_for: timedelta = _VALID_FOR,
 ) -> str:
     """Add a command for `device` to the session and return its command_id.
 
@@ -50,7 +57,11 @@ def queue_command(
     command_id = ":".join(p for p in parts if p)
     db.add(
         PendingCommand(
-            device_id=device.id, command_id=command_id, kind=kind, payload=payload or {}
+            device_id=device.id,
+            command_id=command_id,
+            kind=kind,
+            payload=payload or {},
+            expires_at=datetime.now(UTC) + valid_for,
         )
     )
     return command_id

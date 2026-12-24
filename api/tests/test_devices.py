@@ -59,3 +59,17 @@ async def test_device_name_search(client, db_session):
     resp = await client.get("/devices", params={"q": "jetson"})
     names = {d["name"] for d in resp.json()["items"]}
     assert names == {"jetson-lab-1", "jetson-lab-2"}
+
+
+async def test_device_group_is_set_and_cleared(client, db_session):
+    tenant = await make_tenant(db_session)
+    login_as(client, await make_user(db_session, tenant, UserRole.operator))
+    await db_session.commit()
+    device_id = (await client.post("/devices", json={"name": "d"})).json()["device"]["id"]
+    url = f"/devices/{device_id}"
+    resp = await client.patch(url, json={"fleet_group": " canary "})
+    assert resp.json()["fleet_group"] == "canary"
+    assert (await client.patch(url, json={"fleet_group": "<b>"})).status_code == 422
+    assert (await client.patch(url, json={})).status_code == 422
+    resp = await client.patch(url, json={"fleet_group": None})
+    assert resp.json()["fleet_group"] is None
