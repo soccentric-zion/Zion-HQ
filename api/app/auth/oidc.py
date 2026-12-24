@@ -37,10 +37,11 @@ class OIDCClient:
 
     async def _discover(self) -> dict:
         if self._discovery is None:
+            # Behind a proxy with a private address or CA this service reaches
+            # the IdP directly; tokens are still checked against oidc_issuer.
+            base = self.settings.oidc_internal_url or self.settings.oidc_issuer
             async with httpx.AsyncClient(timeout=10) as client:
-                resp = await client.get(
-                    f"{self.settings.oidc_issuer}/.well-known/openid-configuration"
-                )
+                resp = await client.get(f"{base}/.well-known/openid-configuration")
                 resp.raise_for_status()
                 self._discovery = resp.json()
         return self._discovery
