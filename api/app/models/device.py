@@ -1,8 +1,10 @@
+import uuid
 from datetime import datetime
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, Enum, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, DateTime, Enum, Float, UniqueConstraint
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -29,6 +31,25 @@ class Device(Base, TenantScopedMixin):
     # (pending) devices.
     serial: Mapped[str | None] = mapped_column(nullable=True)
     board_rev: Mapped[str | None] = mapped_column(nullable=True)
+
+    # The rest of DeviceIdentity, refreshed on every connection.
+    board: Mapped[str | None] = mapped_column(nullable=True)
+    hostname: Mapped[str | None] = mapped_column(nullable=True)
+    os_version: Mapped[str | None] = mapped_column(nullable=True)
+    suite_version: Mapped[str | None] = mapped_column(nullable=True)
+    agent_version: Mapped[str | None] = mapped_column(nullable=True)
+    # Last HQ config revision the device says it applied; 0 if none.
+    config_revision: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    boot_id: Mapped[str | None] = mapped_column(nullable=True)
+    boot_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    identity_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # Latest HealthReport (history is in device_health).
+    health_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    health_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # The newest AgentLink stream. Only the gateway holding it sends commands.
+    connection_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     credentials: Mapped[list["DeviceCredential"]] = relationship(
         back_populates="device", cascade="all, delete-orphan"

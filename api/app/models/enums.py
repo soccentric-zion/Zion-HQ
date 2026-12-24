@@ -61,3 +61,22 @@ class CommandKind(str, enum.Enum):
     restore = "restore"
     factory_reset = "factory_reset"
     apply_update = "apply_update"
+
+
+class CommandStatus(str, enum.Enum):
+    pending = "pending"  # not sent yet
+    sent = "sent"  # sent at least once, no CommandAck yet
+    succeeded = "succeeded"
+    failed = "failed"
+    expired = "expired"  # expires_at passed without an ack
+    cancelled = "cancelled"  # set by the API; the gateway never sends it
+
+
+class ConfigPushStatus(str, enum.Enum):
+    pending = "pending"
+    sent = "sent"
+    applied = "applied"
+    partial = "partial"  # applied except for keys edited on the device
+    rejected = "rejected"
+    rolled_back = "rolled_back"
+    superseded = "superseded"  # a newer revision replaced it before a result

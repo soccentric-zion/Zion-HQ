@@ -24,6 +24,7 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 
 # revision identifiers, used by Alembic.
@@ -47,7 +48,9 @@ def upgrade() -> None:
         sa.Column('alarm_code', sa.BigInteger(), nullable=False),
         sa.Column(
             'state',
-            sa.Enum('active', 'acknowledged', 'resolved', name='alarm_state'),
+            # Already created by phase1; creating it again fails when this
+            # revision runs on its own.
+            postgresql.ENUM(name='alarm_state', create_type=False),
             nullable=False,
         ),
         sa.Column('triggered_at', sa.DateTime(timezone=True), nullable=False),

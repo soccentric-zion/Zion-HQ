@@ -51,3 +51,9 @@ class UpdateRolloutDevice(Base):
     )
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error: Mapped[str | None] = mapped_column(nullable=True)
+    # Latest UpdateProgress for this device (history: device_update_progress).
+    phase: Mapped[str | None] = mapped_column(nullable=True)
+    percent: Mapped[int | None] = mapped_column(nullable=True)
+    detail: Mapped[str | None] = mapped_column(nullable=True)
+    running_version: Mapped[str | None] = mapped_column(nullable=True)
+    progress_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
