@@ -44,9 +44,9 @@ db-up: ## start Postgres/MinIO/Redis (docker compose)
 		"SELECT 1 FROM pg_database WHERE datname='zionhq_test'" | grep -q 1 || \
 		docker exec $$($(COMPOSE) ps -q postgres) createdb -U zionhq zionhq_test
 	@echo "waiting for minio..."
-	@until docker exec $$($(COMPOSE) ps -q minio) mc ready local >/dev/null 2>&1; do sleep 1; done
-	@docker run --rm --network zionhq_default -e MC_HOST_local=http://zionhq:zionhq-dev-secret@minio:9000 \
-		minio/mc mb -p local/zionhq >/dev/null 2>&1 || true
+	@until $(COMPOSE) exec -T minio curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; do sleep 1; done
+	@$(COMPOSE) exec -T -e MC_HOST_local=http://zionhq:zionhq-dev-secret@127.0.0.1:9000 minio \
+		mc mb --ignore-existing local/zionhq
 	@echo "waiting for keycloak (can take ~30s on first boot)..."
 	@until curl -sf http://localhost:8081/realms/zionhq/.well-known/openid-configuration >/dev/null 2>&1; do sleep 2; done
 	@echo "postgres, minio (bucket: zionhq), redis, keycloak (realm: zionhq) ready"
@@ -147,6 +147,17 @@ docker-build-backend:
 docker-build-web:
 	$(MAKE) -C docker build-web IMAGE=$(IMAGE_HQ)
 
+# ── Deployment (docker/docker-compose.yml, see docs/DEPLOYMENT.md) ───────────
+.PHONY: deploy-init deploy-up deploy-down deploy-logs deploy-ps deploy-reload smoke
+deploy-init deploy-up deploy-down deploy-logs deploy-ps deploy-reload: deploy-%:
+	$(MAKE) -C docker $*
+deploy-init: ## Write docker/.env and trial certificates (HOST=... ADMIN_EMAIL=...)
+deploy-up: ## Build and start the production stack, wait until healthy
+deploy-down: ## Stop the production stack (data is kept)
+deploy-reload: ## Make the proxy use renewed certificates
+smoke: ## Start a throwaway production stack, sign in, pair a device, upload
+	$(MAKE) -C docker smoke
+
 # ── Help ──────────────────────────────────────────────────────────────────────
 # Targets are self-documenting: text after `## ` on a target line is picked up
 # by `make help` automatically, so the listing can never drift from the rules.
@@ -188,7 +199,7 @@ TEST_NET := zionhq-test
 docker-test: ci-image ## Run make install && make test in a container, with throwaway Postgres + MinIO
 	@docker rm -f $(TEST_NET)-pg $(TEST_NET)-minio >/dev/null 2>&1; docker network rm $(TEST_NET) >/dev/null 2>&1; true
 	docker network create $(TEST_NET)
-	docker run -d --name $(TEST_NET)-pg --network $(TEST_NET) -e POSTGRES_USER=zionhq -e POSTGRES_PASSWORD=zionhq -e POSTGRES_DB=zionhq_test postgres:16-alpine
+	docker run -d --name $(TEST_NET)-pg --network $(TEST_NET) -e POSTGRES_USER=zionhq -e POSTGRES_PASSWORD=zionhq -e POSTGRES_DB=zionhq_test postgres:16.16-alpine
 	docker run -d --name $(TEST_NET)-minio --network $(TEST_NET) -e MINIO_ROOT_USER=zionhq -e MINIO_ROOT_PASSWORD=zionhq-dev-secret bitnamilegacy/minio@sha256:451fe6858cb770cc9d0e77ba811ce287420f781c7c1b806a386f6896471a349c
 	@rc=0; i=0; \
 	until docker logs $(TEST_NET)-minio 2>&1 | grep -q "MinIO setup finished" && \

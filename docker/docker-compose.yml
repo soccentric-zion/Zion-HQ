@@ -1,104 +1,322 @@
-# Zion-HQ — full deployment stack.
+# Zion-HQ — full deployment stack. See docs/DEPLOYMENT.md.
 #
-# Stateful services (postgres, minio, redis, keycloak) are also declared here
-# so a single `docker compose up` brings up the whole HQ. Production requires
-# secrets to be supplied via the environment (see app/config.py — the services
-# fail closed unless ZIONHQ_ENV=production and real secrets are set).
+#   make deploy-init HOST=hq.example.com     secrets (docker/.env), trial certs
+#   make deploy-up                           build, start, wait until healthy
 #
-# Usage:  docker compose -f docker/docker-compose.yml --env-file .env up -d
-name: zionhq
+# Start order: postgres -> db-init -> hq-init (migrations) -> api -> gateway,
+# and minio -> storage-init (bucket). The *-init jobs run once per `up`, can be
+# repeated safely, and stop the start if they fail.
+#
+# Only `web` (HTTPS) and `gateway` (gRPC over TLS) have published ports.
+name: zionhq-prod
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "5"}
+
+x-job: &job
+  <<: *service
+  restart: "no"
+
+x-backend: &backend
+  image: ${ZIONHQ_IMAGE:-zionhq}-backend:${ZIONHQ_TAG:-latest}
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+  read_only: true
+  tmpfs: [/tmp]
+
+x-postgres-image: &postgres-image postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+# MinIO no longer publishes images; this is the last public build of the
+# server and gets no fixes. Any S3-compatible service can replace it.
+x-minio-image: &minio-image bitnamilegacy/minio@sha256:451fe6858cb770cc9d0e77ba811ce287420f781c7c1b806a386f6896471a349c
 
 services:
   postgres:
-    image: postgres:16-alpine
+    <<: *service
+    image: *postgres-image
+    user: "70:70"  # postgres in this image
     environment:
-      POSTGRES_USER: ${ZIONHQ_DB_USER:-zionhq}
-      POSTGRES_PASSWORD: ${ZIONHQ_DB_PASSWORD:-zionhq}
-      POSTGRES_DB: ${ZIONHQ_DB_NAME:-zionhq}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${ZIONHQ_DB_ADMIN_PASSWORD:?run make deploy-init}
     volumes:
-      - zionhq-pg-data:/var/lib/postgresql/data
+      - pg-data:/var/lib/postgresql/data
+    networks: [backend]
+    shm_size: 256m
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      # -h: the temporary server used while the volume is set up has no TCP port.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
       interval: 5s
       timeout: 5s
       retries: 20
+    deploy:
+      resources: {limits: {cpus: "2", memory: 2g, pids: 300}}
+
+  db-init:
+    <<: *job
+    image: *postgres-image
+    user: "70:70"
+    entrypoint: ["sh", "/init/db-init.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${ZIONHQ_DB_ADMIN_PASSWORD:?run make deploy-init}
+      ZIONHQ_DB_USER: ${ZIONHQ_DB_USER:-zionhq}
+      ZIONHQ_DB_PASSWORD: ${ZIONHQ_DB_PASSWORD:?run make deploy-init}
+      ZIONHQ_DB_NAME: ${ZIONHQ_DB_NAME:-zionhq}
+      ZIONHQ_KEYCLOAK_DB_PASSWORD: ${ZIONHQ_KEYCLOAK_DB_PASSWORD:?run make deploy-init}
+    volumes:
+      - ./init/db-init.sh:/init/db-init.sh:ro
+    networks: [backend]
+    depends_on:
+      postgres: {condition: service_healthy}
+    deploy:
+      resources: {limits: {cpus: "1", memory: 128m, pids: 50}}
 
   redis:
-    image: redis:7-alpine
+    <<: *service
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    user: "999:1000"  # redis in this image
+    read_only: true
+    volumes:
+      - redis-data:/data
+    networks: [backend]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 20
+    deploy:
+      resources: {limits: {cpus: "1", memory: 256m, pids: 50}}
 
   minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+    <<: *service
+    image: *minio-image
+    entrypoint: ["minio"]
+    command: ["server", "/bitnami/minio/data", "--address", ":9000"]
     environment:
-      MINIO_ROOT_USER: ${ZIONHQ_S3_ACCESS_KEY:-zionhq}
-      MINIO_ROOT_PASSWORD: ${ZIONHQ_S3_SECRET_KEY:-zionhq-dev-secret}
+      MINIO_ROOT_USER: ${ZIONHQ_S3_ADMIN_USER:-zionhq-admin}
+      MINIO_ROOT_PASSWORD: ${ZIONHQ_S3_ADMIN_PASSWORD:?run make deploy-init}
+      MINIO_BROWSER: "off"
+      # Lets the web app upload with a presigned URL.
+      MINIO_API_CORS_ALLOW_ORIGIN: ${ZIONHQ_PUBLIC_URL:?run make deploy-init}
+      MINIO_CONFIG_DIR: /tmp/minio
     volumes:
-      - zionhq-minio-data:/data
+      - minio-data:/bitnami/minio/data
+    networks: [backend]
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
       interval: 5s
       timeout: 5s
       retries: 20
+    deploy:
+      resources: {limits: {cpus: "2", memory: 1g, pids: 500}}
+
+  storage-init:
+    <<: *job
+    image: *minio-image
+    entrypoint: ["bash", "/init/storage-init.sh"]
+    environment:
+      MINIO_ROOT_USER: ${ZIONHQ_S3_ADMIN_USER:-zionhq-admin}
+      MINIO_ROOT_PASSWORD: ${ZIONHQ_S3_ADMIN_PASSWORD:?run make deploy-init}
+      ZIONHQ_S3_ENDPOINT_URL: http://minio:9000
+      ZIONHQ_S3_BUCKET: ${ZIONHQ_S3_BUCKET:-zionhq}
+      ZIONHQ_S3_ACCESS_KEY: ${ZIONHQ_S3_ACCESS_KEY:-zionhq-app}
+      ZIONHQ_S3_SECRET_KEY: ${ZIONHQ_S3_SECRET_KEY:?run make deploy-init}
+    volumes:
+      - ./init/storage-init.sh:/init/storage-init.sh:ro
+    networks: [backend]
+    depends_on:
+      minio: {condition: service_healthy}
+    deploy:
+      resources: {limits: {cpus: "1", memory: 256m, pids: 100}}
+
+  # Identity provider. Public under /idp/ on the web address; the admin console
+  # is only reachable from inside the container.
+  keycloak:
+    <<: *service
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${ZIONHQ_KEYCLOAK_DB_PASSWORD:?run make deploy-init}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${ZIONHQ_KEYCLOAK_ADMIN_PASSWORD:?run make deploy-init}
+      KC_HOSTNAME: ${ZIONHQ_PUBLIC_URL:?run make deploy-init}/idp
+      # The API uses http://keycloak:8080 for token and key requests.
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_RELATIVE_PATH: /idp
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_CACHE: local
+      # Filled into the realm file. Read once, when the realm is first created.
+      ZIONHQ_PUBLIC_URL: ${ZIONHQ_PUBLIC_URL}
+      ZIONHQ_OIDC_CLIENT_SECRET: ${ZIONHQ_OIDC_CLIENT_SECRET:?run make deploy-init}
+      ZIONHQ_ADMIN_EMAIL: ${ZIONHQ_ADMIN_EMAIL:?run make deploy-init}
+      ZIONHQ_ADMIN_INITIAL_PASSWORD: ${ZIONHQ_ADMIN_INITIAL_PASSWORD:?run make deploy-init}
+    volumes:
+      - ./keycloak/realm-zionhq.json:/opt/keycloak/data/import/realm-zionhq.json:ro
+    networks: [backend]
+    depends_on:
+      db-init: {condition: service_completed_successfully}
+    healthcheck:
+      # The image has no curl.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /idp/health/ready HTTP/1.0\r\n\r\n' >&3 &&
+          read -r line <&3 && [[ $$line == *" 200 "* ]]
+      interval: 5s
+      timeout: 5s
+      start_period: 90s
+      retries: 12
+    deploy:
+      resources: {limits: {cpus: "2", memory: 1536m, pids: 500}}
+
+  hq-init:
+    <<: [*job, *backend]
+    command: ["python", "hq_init.py"]
+    environment:
+      <<: &hq-env
+        ZIONHQ_ENV: production
+        ZIONHQ_PUBLIC_URL: ${ZIONHQ_PUBLIC_URL}
+        ZIONHQ_CORS_ALLOW_ORIGINS: ${ZIONHQ_CORS_ALLOW_ORIGINS:-${ZIONHQ_PUBLIC_URL}}
+        ZIONHQ_DB_HOST: postgres
+        ZIONHQ_DB_USER: ${ZIONHQ_DB_USER:-zionhq}
+        ZIONHQ_DB_PASSWORD: ${ZIONHQ_DB_PASSWORD}
+        ZIONHQ_DB_NAME: ${ZIONHQ_DB_NAME:-zionhq}
+        ZIONHQ_REDIS_URL: redis://redis:6379/0
+        ZIONHQ_S3_ENDPOINT_URL: http://minio:9000
+        ZIONHQ_S3_PUBLIC_ENDPOINT_URL: ${ZIONHQ_S3_PUBLIC_ENDPOINT_URL:?run make deploy-init}
+        ZIONHQ_S3_BUCKET: ${ZIONHQ_S3_BUCKET:-zionhq}
+        ZIONHQ_S3_ACCESS_KEY: ${ZIONHQ_S3_ACCESS_KEY:-zionhq-app}
+        ZIONHQ_S3_SECRET_KEY: ${ZIONHQ_S3_SECRET_KEY}
+        ZIONHQ_OIDC_ISSUER: ${ZIONHQ_OIDC_ISSUER:-${ZIONHQ_PUBLIC_URL}/idp/realms/zionhq}
+        ZIONHQ_OIDC_INTERNAL_URL: ${ZIONHQ_OIDC_INTERNAL_URL-http://keycloak:8080/idp/realms/zionhq}
+        ZIONHQ_OIDC_CLIENT_ID: ${ZIONHQ_OIDC_CLIENT_ID:-zionhq-api}
+        ZIONHQ_OIDC_CLIENT_SECRET: ${ZIONHQ_OIDC_CLIENT_SECRET}
+        ZIONHQ_SESSION_SECRET_KEY: ${ZIONHQ_SESSION_SECRET_KEY:?run make deploy-init}
+      ZIONHQ_ADMIN_EMAIL: ${ZIONHQ_ADMIN_EMAIL}
+      ZIONHQ_TENANT_NAME: ${ZIONHQ_TENANT_NAME:-Zion}
+    networks: [backend]
+    depends_on:
+      db-init: {condition: service_completed_successfully}
+    deploy:
+      resources: {limits: {cpus: "1", memory: 512m, pids: 100}}
 
   api:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
-    environment: &api-env
-      ZIONHQ_ENV: ${ZIONHQ_ENV:-production}
-      ZIONHQ_DATABASE_URL: postgresql+asyncpg://${ACADIAQ_DB_USER:-zionhq}:${ACADIAQ_DB_PASSWORD:-zionhq}@postgres:5432/${ACADIAQ_DB_NAME:-zionhq}
-      ZIONHQ_REDIS_URL: redis://redis:6379/0
-      ZIONHQ_S3_ENDPOINT_URL: http://minio:9000
-      ZIONHQ_S3_ACCESS_KEY: ${ZIONHQ_S3_ACCESS_KEY:-zionhq}
-      ZIONHQ_S3_SECRET_KEY: ${ZIONHQ_S3_SECRET_KEY:-zionhq-dev-secret}
-      ZIONHQ_S3_BUCKET: ${ZIONHQ_S3_BUCKET:-zionhq}
-      ZIONHQ_OIDC_ISSUER: ${ZIONHQ_OIDC_ISSUER:?set ZIONHQ_OIDC_ISSUER}
-      ZIONHQ_OIDC_CLIENT_ID: ${ZIONHQ_OIDC_CLIENT_ID:-zionhq-api}
-      ZIONHQ_OIDC_CLIENT_SECRET: ${ZIONHQ_OIDC_CLIENT_SECRET:?set ZIONHQ_OIDC_CLIENT_SECRET}
-      ZIONHQ_SESSION_SECRET_KEY: ${ZIONHQ_SESSION_SECRET_KEY:?set ZIONHQ_SESSION_SECRET_KEY}
-      ZIONHQ_CORS_ALLOW_ORIGINS: ${ZIONHQ_CORS_ALLOW_ORIGINS:-http://localhost:8080}
+    <<: [*service, *backend]
+    # Only the proxy can reach this port, so its forwarded client address is used.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]
+    environment:
+      <<: *hq-env
+      ZIONHQ_CONFIG_SIGNING_KEY_FILE: /run/signing/config-signing.key
+    # Group that may read the private keys on the host.
+    group_add: ["${ZIONHQ_TLS_GID:?run make deploy-init}"]
+    volumes:
+      - type: bind
+        source: ${ZIONHQ_TLS_DIR:-./certs}/config-signing.key
+        target: /run/signing/config-signing.key
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [backend, edge]
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      minio:
-        condition: service_healthy
-    ports:
-      - "${ZIONHQ_API_PORT:-8000}:8000"
+      hq-init: {condition: service_completed_successfully}
+      storage-init: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8000/healthz"]
-      interval: 15s
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"]
+      interval: 10s
       timeout: 5s
+      start_period: 20s
       retries: 5
+    deploy:
+      resources: {limits: {cpus: "2", memory: 1g, pids: 200}}
 
   gateway:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    command: python -m gateway.server
-    environment: *api-env
-    depends_on:
-      api:
-        condition: service_healthy
+    <<: [*service, *backend]
+    command: ["python", "-m", "gateway.server"]
+    environment:
+      <<: *hq-env
+      ZIONHQ_GATEWAY_TLS_CERT_FILE: /run/tls/tls.crt
+      ZIONHQ_GATEWAY_TLS_KEY_FILE: /run/tls/tls.key
+      ZIONHQ_GATEWAY_CONFIG_SIGNING_PUBLIC_KEY_FILE: /run/signing/config-signing.pub
+    group_add: ["${ZIONHQ_TLS_GID:?run make deploy-init}"]
+    volumes:
+      # A directory, so that renewed files are seen.
+      - &tls-dir
+        type: bind
+        source: ${ZIONHQ_TLS_DIR:-./certs}/gateway
+        target: /run/tls
+        read_only: true
+        bind: {create_host_path: false}
+      - <<: *tls-dir
+        source: ${ZIONHQ_TLS_DIR:-./certs}/config-signing.pub
+        target: /run/signing/config-signing.pub
+    networks: [backend, edge]
     ports:
-      - "${ZIONHQ_GATEWAY_PORT:-50051}:50051"
+      - "${ZIONHQ_BIND_ADDR:-0.0.0.0}:${ZIONHQ_GATEWAY_PORT:-50051}:50051"
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 50051), 4).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    deploy:
+      resources: {limits: {cpus: "2", memory: 1g, pids: 200}}
 
   web:
+    <<: *service
+    image: ${ZIONHQ_IMAGE:-zionhq}-web:${ZIONHQ_TAG:-latest}
     build:
       context: ..
       dockerfile: docker/Dockerfile.web
-    depends_on:
-      - api
+    environment:
+      ZIONHQ_PUBLIC_URL: ${ZIONHQ_PUBLIC_URL}
+      ZIONHQ_S3_PUBLIC_ENDPOINT_URL: ${ZIONHQ_S3_PUBLIC_ENDPOINT_URL}
+      ZIONHQ_S3_BUCKET: ${ZIONHQ_S3_BUCKET:-zionhq}
+    read_only: true
+    tmpfs: [/tmp, "/etc/nginx/conf.d:uid=101,gid=101"]
+    group_add: ["${ZIONHQ_TLS_GID:?run make deploy-init}"]
+    volumes:
+      - <<: *tls-dir
+        source: ${ZIONHQ_TLS_DIR:-./certs}/web
+    networks: [backend, edge]
     ports:
-      - "${ZIONHQ_WEB_PORT:-8080}:80"
+      - "${ZIONHQ_BIND_ADDR:-0.0.0.0}:${ZIONHQ_HTTPS_PORT:-443}:8443"
+      - "${ZIONHQ_BIND_ADDR:-0.0.0.0}:${ZIONHQ_S3_PORT:-9443}:9443"
+    depends_on:
+      api: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsSk", "https://127.0.0.1:8443/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources: {limits: {cpus: "1", memory: 256m, pids: 200}}
+
+networks:
+  # No route out of this network, and nothing on it is published.
+  backend:
+    internal: true
+  edge:
 
 volumes:
-  zionhq-pg-data:
-  zionhq-minio-data:
+  pg-data:
+  redis-data:
+  minio-data:

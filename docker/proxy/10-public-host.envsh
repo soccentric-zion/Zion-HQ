@@ -1,0 +1,6 @@
+#!/bin/sh
+# Sourced by the nginx image before it fills in the configuration template.
+# host[:port] of the public URL, as browsers see it.
+ZIONHQ_PUBLIC_HOSTPORT="${ZIONHQ_PUBLIC_URL#https://}"
+ZIONHQ_PUBLIC_HOSTPORT="${ZIONHQ_PUBLIC_HOSTPORT%%/*}"
+export ZIONHQ_PUBLIC_HOSTPORT

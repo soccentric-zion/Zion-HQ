@@ -1,0 +1,43 @@
+{
+  "realm": "zionhq",
+  "displayName": "Zion-HQ",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "passwordPolicy": "length(12) and notUsername and notEmail",
+  "clients": [
+    {
+      "clientId": "zionhq-api",
+      "name": "Zion-HQ",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${ZIONHQ_OIDC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["${ZIONHQ_PUBLIC_URL}/auth/callback"],
+      "webOrigins": []
+    }
+  ],
+  "users": [
+    {
+      "username": "${ZIONHQ_ADMIN_EMAIL}",
+      "email": "${ZIONHQ_ADMIN_EMAIL}",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "HQ",
+      "lastName": "Admin",
+      "requiredActions": ["UPDATE_PASSWORD"],
+      "credentials": [
+        { "type": "password", "value": "${ZIONHQ_ADMIN_INITIAL_PASSWORD}", "temporary": true }
+      ]
+    }
+  ]
+}

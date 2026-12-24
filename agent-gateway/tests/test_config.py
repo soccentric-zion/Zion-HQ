@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from gateway.config import GatewaySettings
 
 CERT, KEY = "ZIONHQ_GATEWAY_TLS_CERT_FILE", "ZIONHQ_GATEWAY_TLS_KEY_FILE"
+SIGNING = "ZIONHQ_GATEWAY_CONFIG_SIGNING_PUBLIC_KEY"
 
 
 @pytest.fixture
@@ -36,6 +37,9 @@ def test_production_accepts_readable_files(monkeypatch, pem_files):
     monkeypatch.setenv("ZIONHQ_ENV", "production")
     monkeypatch.setenv(CERT, pem_files[0])
     monkeypatch.setenv(KEY, pem_files[1])
+    with pytest.raises(ValidationError, match=SIGNING):
+        GatewaySettings()
+    monkeypatch.setenv(SIGNING, "x")
     assert GatewaySettings().tls_key_file == pem_files[1]
 
 

@@ -9,3 +9,13 @@ __pycache__/
 .vite/
 dist/
 build/
+
+# Deployment secrets, private keys and backups. Never commit these.
+.env
+.env.*
+!.env.example
+docker/certs/
+docker/backups/
+*.key
+*.pem
+.run/

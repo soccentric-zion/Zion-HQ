@@ -3,10 +3,13 @@
 # Targets:
 #   build           build the api+gateway runtime image
 #   build-web       build the web frontend image
-#   up              bring up the full stack (compose)
+#   init            write docker/.env and trial certificates
+#   up              bring up the full stack (compose) and wait until healthy
 #   down            tear down the stack
 #   logs            tail stack logs
 #   ps              show stack status
+#   reload          make the proxy use renewed certificates
+#   smoke           start a throwaway copy of the stack and use it
 #   clean           remove built images
 #
 # Stateful deps (postgres/redis/minio/keycloak) come from infra/docker-compose.yml
@@ -20,9 +23,9 @@ TAG        ?= latest
 # docker from the repo root, or make -f docker/Makefile from an IDE).
 DOCKER_DIR := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 HQ_ROOT    := $(patsubst %/,%,$(dir $(DOCKER_DIR)))
-COMPOSE    := docker compose -f $(DOCKER_DIR)/docker-compose.yml --env-file $(HQ_ROOT)/.env
+COMPOSE    := docker compose -f $(DOCKER_DIR)/docker-compose.yml --env-file $(DOCKER_DIR)/.env
 
-.PHONY: build build-web up down logs ps clean
+.PHONY: build build-web init up down logs ps reload smoke clean
 
 build: ## Build the API + agent-gateway runtime image
 	docker build -f $(DOCKER_DIR)/Dockerfile -t $(IMAGE)-backend:$(TAG) $(HQ_ROOT)
@@ -30,8 +33,13 @@ build: ## Build the API + agent-gateway runtime image
 build-web: ## Build the web frontend image
 	docker build -f $(DOCKER_DIR)/Dockerfile.web -t $(IMAGE)-web:$(TAG) $(HQ_ROOT)
 
-up: ## Bring up the full stack
-	$(COMPOSE) up -d --build
+init: ## Write docker/.env and trial certificates (HOST=... ADMIN_EMAIL=...)
+	@test -n "$(HOST)" && test -n "$(ADMIN_EMAIL)" || { echo "usage: make deploy-init HOST=hq.example.com ADMIN_EMAIL=you@example.com"; exit 1; }
+	$(DOCKER_DIR)/make-env.sh "$(HOST)" "$(ADMIN_EMAIL)"
+	$(DOCKER_DIR)/make-certs.sh "$(HOST)"
+
+up: ## Bring up the full stack and wait until it is healthy
+	$(COMPOSE) up -d --build --wait --wait-timeout 300
 
 down: ## Stop the stack
 	$(COMPOSE) down
@@ -41,6 +49,12 @@ logs: ## Tail stack logs
 
 ps: ## Show stack status
 	$(COMPOSE) ps
+
+reload: ## Make the proxy use renewed certificates
+	$(COMPOSE) exec web nginx -s reload
+
+smoke: ## Start a throwaway copy of the stack, sign in, pair a device, upload
+	$(DOCKER_DIR)/smoke/smoke.sh
 
 clean: ## Remove built images
 	docker rmi $(IMAGE)-backend:$(TAG) $(IMAGE)-web:$(TAG) 2>/dev/null || true

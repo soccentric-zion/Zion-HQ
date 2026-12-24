@@ -83,6 +83,13 @@ class GatewaySettings(BaseSettings):
                     problems.append(f"{name} is not set: the gateway would serve plaintext")
                 elif not (os.path.isfile(path) and os.access(path, os.R_OK)):
                     problems.append(f"{name}: cannot read {path}")
+        if self.env == "production" and not (
+            self.config_signing_public_key or self.config_signing_public_key_file
+        ):
+            problems.append(
+                "ZIONHQ_GATEWAY_CONFIG_SIGNING_PUBLIC_KEY_FILE is not set: devices get this key "
+                "only at pairing, and could never be sent settings"
+            )
         if problems:
             raise ValueError("refusing to start:\n  - " + "\n  - ".join(problems))
         return self
