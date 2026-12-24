@@ -2,9 +2,15 @@
 # Creates the bucket (versioned, so an overwritten or deleted object can be
 # recovered for 30 days) and an application key limited to that bucket.
 # Safe to run on every start; also applies a changed key.
+# With `backup` or `restore` it copies objects to or from /backup instead.
 set -euo pipefail
 export MC_CONFIG_DIR=/tmp/mc
 mc -q alias set hq "$ZIONHQ_S3_ENDPOINT_URL" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
+
+case "${1:-}" in
+    backup)  mc -q mirror --overwrite "hq/$ZIONHQ_S3_BUCKET" /backup >/dev/null; exit ;;
+    restore) mc -q mirror --overwrite /backup "hq/$ZIONHQ_S3_BUCKET" >/dev/null; exit ;;
+esac
 
 mc -q mb --ignore-existing "hq/$ZIONHQ_S3_BUCKET"
 mc -q anonymous set none "hq/$ZIONHQ_S3_BUCKET"

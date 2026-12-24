@@ -148,13 +148,14 @@ docker-build-web:
 	$(MAKE) -C docker build-web IMAGE=$(IMAGE_HQ)
 
 # ── Deployment (docker/docker-compose.yml, see docs/DEPLOYMENT.md) ───────────
-.PHONY: deploy-init deploy-up deploy-down deploy-logs deploy-ps deploy-reload smoke
-deploy-init deploy-up deploy-down deploy-logs deploy-ps deploy-reload: deploy-%:
+.PHONY: deploy-init deploy-up deploy-down deploy-logs deploy-ps deploy-reload deploy-backup smoke
+deploy-init deploy-up deploy-down deploy-logs deploy-ps deploy-reload deploy-backup: deploy-%:
 	$(MAKE) -C docker $*
 deploy-init: ## Write docker/.env and trial certificates (HOST=... ADMIN_EMAIL=...)
 deploy-up: ## Build and start the production stack, wait until healthy
 deploy-down: ## Stop the production stack (data is kept)
 deploy-reload: ## Make the proxy use renewed certificates
+deploy-backup: ## Back up databases and stored files to docker/backups
 smoke: ## Start a throwaway production stack, sign in, pair a device, upload
 	$(MAKE) -C docker smoke
 

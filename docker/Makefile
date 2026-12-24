@@ -9,6 +9,7 @@
 #   logs            tail stack logs
 #   ps              show stack status
 #   reload          make the proxy use renewed certificates
+#   backup          back up databases and stored files (see restore.sh)
 #   smoke           start a throwaway copy of the stack and use it
 #   clean           remove built images
 #
@@ -25,7 +26,7 @@ DOCKER_DIR := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 HQ_ROOT    := $(patsubst %/,%,$(dir $(DOCKER_DIR)))
 COMPOSE    := docker compose -f $(DOCKER_DIR)/docker-compose.yml --env-file $(DOCKER_DIR)/.env
 
-.PHONY: build build-web init up down logs ps reload smoke clean
+.PHONY: build build-web init up down logs ps reload backup smoke clean
 
 build: ## Build the API + agent-gateway runtime image
 	docker build -f $(DOCKER_DIR)/Dockerfile -t $(IMAGE)-backend:$(TAG) $(HQ_ROOT)
@@ -52,6 +53,9 @@ ps: ## Show stack status
 
 reload: ## Make the proxy use renewed certificates
 	$(COMPOSE) exec web nginx -s reload
+
+backup: ## Back up databases and stored files to docker/backups
+	$(DOCKER_DIR)/backup.sh
 
 smoke: ## Start a throwaway copy of the stack, sign in, pair a device, upload
 	$(DOCKER_DIR)/smoke/smoke.sh

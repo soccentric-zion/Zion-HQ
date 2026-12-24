@@ -119,7 +119,8 @@ services:
   storage-init:
     <<: *job
     image: *minio-image
-    entrypoint: ["bash", "/init/storage-init.sh"]
+    entrypoint: ["bash"]
+    command: ["/init/storage-init.sh"]
     environment:
       MINIO_ROOT_USER: ${ZIONHQ_S3_ADMIN_USER:-zionhq-admin}
       MINIO_ROOT_PASSWORD: ${ZIONHQ_S3_ADMIN_PASSWORD:?run make deploy-init}

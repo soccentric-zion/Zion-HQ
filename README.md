@@ -22,17 +22,21 @@ Zion-HQ is the planned cloud fleet-management application for Zion devices. The 
 | 8 | Backup and restore | Planned | Not established | [ ] Manual verification required |
 | 9 | Provisioning and factory reset | Planned | Not established | [ ] Manual verification required |
 | 10 | Disable and location operations | Planned | Not established | [ ] Manual verification required |
-| 11 | Database migrations via Alembic configuration | Partial | Migration execution not verified | [ ] Manual verification required |
-| 12 | Cloud deployment/infrastructure definitions | Partial | CI/deployment validation unknown | [ ] Manual verification required |
+| 11 | Database migrations via Alembic configuration | Implemented | `make smoke` | [ ] Manual verification required |
+| 12 | Cloud deployment/infrastructure definitions | Implemented | `make smoke` | [ ] Manual verification required |
 
 ## Tests and Commands
 
 ```bash
 cat PLAN.md ARCHITECTURE.md
 make help
+make docker-test   # API, gateway and web tests in containers
+make smoke         # start the whole production stack from nothing and use it
 ```
 
-Use package-specific commands after inspecting the API and web manifests. No generic test command is claimed because the existing documentation does not provide one.
+To deploy, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+Use package-specific commands after inspecting the API and web manifests.
 
 ## Limitations
 

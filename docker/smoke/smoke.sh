@@ -58,12 +58,39 @@ nice "${compose[@]}" build --quiet
 # A second run of the start-up jobs must change nothing and succeed.
 for job in db-init storage-init hq-init; do "${compose[@]}" run --rm -T "$job" >/dev/null; done
 
-# Acts from outside the stack, through the published ports only.
-docker run --rm --network host --read-only --cap-drop ALL \
-    -v "$work/certs/ca.crt:/ca.crt:ro" \
-    -v "$docker_dir/smoke/smoke_client.py:/app/agent-gateway/smoke_client.py:ro" \
-    --env-file <(grep -E '^ZIONHQ_(PUBLIC_URL|S3_PUBLIC_ENDPOINT_URL|GATEWAY_PORT|ADMIN_[A-Z_]+)=' "$work/env") \
-    -w /app/agent-gateway "$ZIONHQ_IMAGE-backend:latest" python smoke_client.py
+# Acts from outside the stack, through the published ports only. State that a
+# later step needs (session, device) is kept in $work/state.
+mkdir "$work/state"
+client() {
+    docker run --rm --network host --read-only --cap-drop ALL --user "$(id -u):$(id -g)" \
+        -v "$work/certs/ca.crt:/ca.crt:ro" -v "$work/state:/state" \
+        -v "$docker_dir/smoke/smoke_client.py:/app/agent-gateway/smoke_client.py:ro" \
+        --env-file <(grep -E '^ZIONHQ_(PUBLIC_URL|S3_PUBLIC_ENDPOINT_URL|GATEWAY_PORT|ADMIN_[A-Z_]+)=' "$work/env") \
+        -w /app/agent-gateway "$ZIONHQ_IMAGE-backend:latest" python smoke_client.py "$1"
+}
+client first-use
+
+# Renewed certificates are used without a restart.
+fingerprint() {
+    openssl s_client -connect "localhost:$1" -CAfile "$work/certs/ca.crt" -verify_return_error \
+        </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+}
+"$docker_dir/make-certs.sh" localhost >/dev/null
+"${compose[@]}" exec -T web nginx -s reload 2>/dev/null
+sleep 2
+for pair in "$ZIONHQ_HTTPS_PORT web" "$ZIONHQ_GATEWAY_PORT gateway"; do
+    read -r port name <<<"$pair"
+    [ "$(fingerprint "$port")" = "$(openssl x509 -noout -fingerprint -sha256 -in "$work/certs/$name/tls.crt")" ] ||
+        { echo "$name still serves the old certificate" >&2; exit 1; }
+done
+echo "ok: renewed certificates are served"
+
+# Back up, change something, restore: the change is gone, the rest is back.
+export COMPOSE_PROJECT_NAME="$project" COMPOSE_ENV_FILES="$work/env"
+"$docker_dir/backup.sh" "$work/backup" 2>/dev/null
+client add-device
+CONFIRM=yes "$docker_dir/restore.sh" "$work/backup" >/dev/null 2>&1
+client after-restore
 
 # Production refuses unsafe settings, in the image as shipped.
 if out="$(docker run --rm "$ZIONHQ_IMAGE-backend:latest" 2>&1)"; then

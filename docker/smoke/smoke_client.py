@@ -2,11 +2,14 @@
 
 import asyncio
 import contextlib
+import hashlib
 import html
 import io
+import json
 import os
 import re
 import ssl
+import sys
 import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -23,6 +26,7 @@ STORAGE = os.environ["ZIONHQ_S3_PUBLIC_ENDPOINT_URL"]
 GATEWAY = f"localhost:{os.environ['ZIONHQ_GATEWAY_PORT']}"
 EMAIL = os.environ["ZIONHQ_ADMIN_EMAIL"]
 CA = Path("/ca.crt").read_bytes()
+STATE = Path("/state/state.json")
 TLS = grpc.ssl_channel_credentials(root_certificates=CA)
 
 
@@ -107,8 +111,7 @@ async def next_frame(stream, field: str):
     raise SystemExit(f"FAILED: the gateway closed the stream before {field}")
 
 
-async def main() -> None:
-    context = ssl.create_default_context(cadata=CA.decode())
+async def first_use(context: ssl.SSLContext) -> None:
     async with (
         httpx.AsyncClient(verify=context, timeout=30) as browser,
         httpx.AsyncClient(verify=context, timeout=30) as device_http,
@@ -152,5 +155,36 @@ async def main() -> None:
         bare = await device_http.get(url.split("?")[0])
         check(bare.status_code == 403, "object is not readable without a signature")
 
+        STATE.write_text(json.dumps({
+            "session": browser.cookies["zionhq_session"], "device": device_id,
+            "bundle": bundles[0]["id"], "sha256": hashlib.sha256(body).hexdigest(),
+        }))
 
-asyncio.run(main())
+
+async def later(context: ssl.SSLContext, step: str) -> None:
+    state = json.loads(STATE.read_text())
+    async with httpx.AsyncClient(
+        verify=context, timeout=30, cookies={"zionhq_session": state["session"]}
+    ) as browser:
+        if step == "add-device":
+            made = await browser.post(f"{WEB}/api/devices", json={"name": "after backup"})
+            check(made.status_code == 201, "device added after the backup")
+            return
+        devices = (await browser.get(f"{WEB}/api/devices")).json()["items"]
+        check([d["id"] for d in devices] == [state["device"]], "restore brings back the database")
+        link = await browser.get(
+            f"{WEB}/api/devices/{state['device']}/logs/{state['bundle']}/download"
+        )
+        got = await browser.get(link.json()["download_url"])
+        check(hashlib.sha256(got.content).hexdigest() == state["sha256"], "and the stored file")
+
+
+async def main(step: str) -> None:
+    context = ssl.create_default_context(cadata=CA.decode())
+    if step == "first-use":
+        await first_use(context)
+    else:
+        await later(context, step)
+
+
+asyncio.run(main(sys.argv[1]))
