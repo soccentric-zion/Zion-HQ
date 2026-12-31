@@ -213,3 +213,8 @@ docker-test: ci-image ## Run make install && make test in a container, with thro
 
 docker-lint: ci-image ## Run make install && make lint inside a container
 	docker run --rm -u $$(id -u):$$(id -g) -e HOME=/tmp -e npm_config_cache=/tmp/.npm -v $(CURDIR):$(CURDIR) -w $(CURDIR) zionhq-ci sh -c 'make install && make lint'
+
+# Standard fleet target: run the same stages as .basecamp.yml locally.
+.PHONY: ci
+ci: ## Run the Basecamp pipeline stages locally (setup, build, test, lint)
+	@./bootstrap.sh
