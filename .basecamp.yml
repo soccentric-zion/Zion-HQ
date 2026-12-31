@@ -1,13 +1,13 @@
 # Basecamp pipeline. Stages run in order; the first failure stops the run.
 # Runs on a stock Ubuntu with make and Docker installed and the user in the
-# docker group. No sudo is used anywhere; tests run inside containers.
+# docker group. No sudo is used anywhere.
 version: 1
 
 stages:
   - name: setup
     run: make setup
   - name: build
-    run: make build
+    run: make docker-build
   - name: test
     run: make docker-test
   - name: lint
